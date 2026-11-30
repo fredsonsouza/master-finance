@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { PublicSeller } from '@/http/get-public-seller'
 import type { EvaluationAvailability } from '@/utils/evaluation-schedule'
-import { CalendarClock, Clock, Moon, Sparkles, User } from 'lucide-react'
+import { CalendarClock, Clock, Moon, User } from 'lucide-react'
 
 interface Props {
   seller: PublicSeller

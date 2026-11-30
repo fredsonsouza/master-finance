@@ -17,7 +17,7 @@ import {
   Copy,
   KeyRound,
   ShieldAlert,
-  Sparkles,
+  ShieldCheck,
 } from 'lucide-react'
 import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
@@ -185,7 +185,7 @@ export function ResetPasswordDialog({
                         Gerar Senha Provisória Única
                       </p>
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-primary/10 text-primary px-1.5 py-0.5 rounded">
-                        <Sparkles className="h-3 w-3" /> Recomendado
+                        <ShieldCheck className="h-3 w-3" /> Recomendado
                       </span>
                     </div>
                     <p className="text-xs text-on-surface-variant">

@@ -22,8 +22,8 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageCircle,
+  PartyPopper,
   Search,
-  Sparkles,
   Users,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -183,7 +183,7 @@ export function BirthdaysContent({
                 : 'bg-surface-container text-on-surface-variant'
             }`}
           >
-            <Sparkles className="h-5 w-5" />
+            <PartyPopper className="h-5 w-5" />
           </div>
           <div>
             <p className="text-xs font-medium text-on-surface-variant">
@@ -374,7 +374,7 @@ export function BirthdaysContent({
             disabled={data.monthBirthdays.length === 0}
             className="gap-2"
           >
-            <Sparkles className="h-4 w-4" />
+            <ImageIcon className="h-4 w-4" />
             <span>Gerar Card de {selectedMonthName} (PNG)</span>
           </Button>
         </div>
@@ -500,7 +500,7 @@ export function BirthdaysContent({
                       <div className="flex flex-wrap items-center gap-1.5 mt-2">
                         {emp.isToday && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                            <Sparkles className="h-2.5 w-2.5" />
+                            <Cake className="h-2.5 w-2.5" />
                             Aniversário Hoje!
                           </span>
                         )}
