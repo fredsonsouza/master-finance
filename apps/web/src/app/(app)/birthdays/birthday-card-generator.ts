@@ -1,7 +1,6 @@
 import type { EmployeeBirthdayItem } from '@/http/employees'
 
-export type BirthdayCardFormat = 'square' | 'story'
-export type BirthdayCardTheme = 'masterclin' | 'festive'
+export type BirthdayCardFormat = 'portrait' | 'story'
 
 export const MONTH_NAMES_PT = [
   'Janeiro',
@@ -18,24 +17,6 @@ export const MONTH_NAMES_PT = [
   'Dezembro',
 ] as const
 
-export const BIRTHDAY_MESSAGE_PRESETS = [
-  {
-    id: 'institutional',
-    label: 'Institucional',
-    text: 'Desejamos um novo ciclo repleto de saúde, conquistas e alegrias. Obrigado por fazer parte da nossa equipe!',
-  },
-  {
-    id: 'warm',
-    label: 'Acolhedor',
-    text: 'Que o seu dia seja tão especial quanto a dedicação que você traz todos os dias para a família Masterclin!',
-  },
-  {
-    id: 'short',
-    label: 'Curto',
-    text: 'Parabéns pelo seu dia! Muita saúde, sucesso e realizações neste novo ano de vida.',
-  },
-] as const
-
 export interface IndividualCardOptions {
   displayName: string
   roleTitle: string
@@ -44,82 +25,56 @@ export interface IndividualCardOptions {
   birthDay: number
   birthMonth: number
   photoSrc: string
-  photoZoom: number // 1.0 to 1.8
-  photoOffsetY: number // -40 to 40 (%)
-  showRole: boolean
-  showUnit: boolean
-  message: string
+  photoZoom: number // 1.0 to 2.0
+  photoOffsetX: number // -100 to 100 (%)
+  photoOffsetY: number // -100 to 100 (%)
+  showDayInRibbon: boolean
+  showSubtitle: boolean
   format: BirthdayCardFormat
-  theme: BirthdayCardTheme
 }
 
 export interface CollectiveCardOptions {
   month: number
   employees: EmployeeBirthdayItem[]
   filterLabel: string | null
-  subtitle: string
   format: BirthdayCardFormat
-  theme: BirthdayCardTheme
 }
 
-interface ThemePalette {
-  bgTop: string
-  bgBottom: string
-  cardBg: string
-  cardBorder: string
-  accentPrimary: string
-  accentSecondary: string
-  accentSoftBg: string
-  accentSoftBorder: string
-  titleColor: string
-  textPrimary: string
-  textSecondary: string
-  confettiColors: string[]
-  footerBg: string
-  footerText: string
-}
+const TEMPLATE_SRC = '/images/birthday-card-template.png'
+const TEMPLATE_NATIVE_W = 819
+const TEMPLATE_NATIVE_H = 1024
 
-const PALETTES: Record<BirthdayCardTheme, ThemePalette> = {
-  masterclin: {
-    bgTop: '#edf4fc',
-    bgBottom: '#dce9f9',
-    cardBg: '#ffffff',
-    cardBorder: '#b9d4f2',
-    accentPrimary: '#0056b3',
-    accentSecondary: '#f59e0b',
-    accentSoftBg: '#e6f0fa',
-    accentSoftBorder: '#b3d4f5',
-    titleColor: '#004494',
-    textPrimary: '#0f172a',
-    textSecondary: '#475569',
-    confettiColors: ['#0056b3', '#3b82f6', '#f59e0b', '#38bdf8', '#93c5fd'],
-    footerBg: '#0056b3',
-    footerText: '#ffffff',
-  },
-  festive: {
-    bgTop: '#fff9eb',
-    bgBottom: '#fef0d1',
-    cardBg: '#ffffff',
-    cardBorder: '#f3d28b',
-    accentPrimary: '#b45309',
-    accentSecondary: '#0056b3',
-    accentSoftBg: '#fef3c7',
-    accentSoftBorder: '#fcd34d',
-    titleColor: '#92400e',
-    textPrimary: '#1e293b',
-    textSecondary: '#57534e',
-    confettiColors: ['#f59e0b', '#d97706', '#0056b3', '#fbbf24', '#f97316'],
-    footerBg: '#1e3a5f',
-    footerText: '#fef3c7',
-  },
-}
+// Exact normalized coordinates measured from the official template (819 x 1024)
+const TEMPLATE_METRICS = {
+  // Curved light-blue ribbon center (where "MÊS" sits)
+  ribbonCenterX: 405 / TEMPLATE_NATIVE_W,
+  ribbonCenterY: 204 / TEMPLATE_NATIVE_H,
+  ribbonMaxTextWidth: 236 / TEMPLATE_NATIVE_W,
+
+  // White Polaroid outer frame
+  polaroidX: 214 / TEMPLATE_NATIVE_W,
+  polaroidY: 273 / TEMPLATE_NATIVE_H,
+  polaroidW: 383 / TEMPLATE_NATIVE_W,
+  polaroidH: 530 / TEMPLATE_NATIVE_H,
+
+  // Inner photo window inside Polaroid
+  photoX: 225 / TEMPLATE_NATIVE_W,
+  photoY: 291 / TEMPLATE_NATIVE_H,
+  photoW: 361 / TEMPLATE_NATIVE_W,
+  photoH: 439 / TEMPLATE_NATIVE_H,
+
+  // Bottom white strip of Polaroid (where "Nome" sits)
+  nameStripTopY: 730 / TEMPLATE_NATIVE_H,
+  nameStripBottomY: 802 / TEMPLATE_NATIVE_H,
+  nameCenterX: 405.5 / TEMPLATE_NATIVE_W,
+  nameMaxWidth: 344 / TEMPLATE_NATIVE_W,
+} as const
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>()
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null)
 
-  // Only cache static asset paths, never user object/data URLs that change frequently
   const isStaticAsset = src.startsWith('/')
   if (isStaticAsset && imageCache.has(src)) {
     return imageCache.get(src)!
@@ -160,244 +115,117 @@ function roundRect(
   ctx.closePath()
 }
 
-function getVisibleBounds(img: HTMLImageElement) {
-  const w = img.naturalWidth || img.width
-  const h = img.naturalHeight || img.height
-  const tempCanvas = document.createElement('canvas')
-  tempCanvas.width = w
-  tempCanvas.height = h
-  const tCtx = tempCanvas.getContext('2d', { willReadFrequently: true })
-  if (!tCtx) {
-    return { sx: 0, sy: 0, sw: w, sh: h }
-  }
-  tCtx.drawImage(img, 0, 0)
-  try {
-    const { data } = tCtx.getImageData(0, 0, w, h)
-    let minX = w
-    let minY = h
-    let maxX = 0
-    let maxY = 0
-    let hasPixels = false
-
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const alpha = data[(y * w + x) * 4 + 3]
-        if (alpha > 15) {
-          hasPixels = true
-          if (x < minX) minX = x
-          if (x > maxX) maxX = x
-          if (y < minY) minY = y
-          if (y > maxY) maxY = y
-        }
-      }
-    }
-
-    if (hasPixels && maxX >= minX && maxY >= minY) {
-      return {
-        sx: minX,
-        sy: minY,
-        sw: maxX - minX + 1,
-        sh: maxY - minY + 1,
-      }
-    }
-  } catch {
-    // Fallback if canvas read fails
-  }
-
-  return { sx: 0, sy: 0, sw: w, sh: h }
+interface TemplateViewport {
+  x: number
+  y: number
+  w: number
+  h: number
 }
 
-function drawDecorations(
+function drawTemplateBase(
   ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  palette: ThemePalette
+  template: HTMLImageElement | null,
+  canvasWidth: number,
+  canvasHeight: number
+): TemplateViewport {
+  const baseW = canvasWidth
+  const baseH = Math.round(
+    canvasWidth * (TEMPLATE_NATIVE_H / TEMPLATE_NATIVE_W)
+  ) // 1080 -> 1350
+
+  const offsetY = Math.round((canvasHeight - baseH) / 2)
+
+  // Deep Masterclin blue background matching the template edges (used for 9:16 story extensions)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight)
+  bgGrad.addColorStop(0, '#013c8a')
+  bgGrad.addColorStop(0.5, '#014499')
+  bgGrad.addColorStop(1, '#01347a')
+  ctx.fillStyle = bgGrad
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight)
+
+  if (template?.complete && template.naturalHeight > 0) {
+    ctx.drawImage(template, 0, offsetY, baseW, baseH)
+
+    // Smoothly blend top/bottom edges if rendering in 9:16 Story format
+    if (offsetY > 0) {
+      const fadeH = 72
+      const topFade = ctx.createLinearGradient(0, offsetY, 0, offsetY + fadeH)
+      topFade.addColorStop(0, '#013e8e')
+      topFade.addColorStop(1, 'rgba(1, 62, 142, 0)')
+      ctx.fillStyle = topFade
+      ctx.fillRect(0, offsetY, baseW, fadeH)
+
+      const botY = offsetY + baseH
+      const botFade = ctx.createLinearGradient(0, botY - fadeH, 0, botY)
+      botFade.addColorStop(0, 'rgba(1, 55, 128, 0)')
+      botFade.addColorStop(1, '#013780')
+      ctx.fillStyle = botFade
+      ctx.fillRect(0, botY - fadeH, baseW, fadeH)
+    }
+  }
+
+  return { x: 0, y: offsetY, w: baseW, h: baseH }
+}
+
+function drawRibbonText(
+  ctx: CanvasRenderingContext2D,
+  viewport: TemplateViewport,
+  text: string
 ) {
-  // Subtle radial glow behind card
-  const grad = ctx.createLinearGradient(0, 0, 0, height)
-  grad.addColorStop(0, palette.bgTop)
-  grad.addColorStop(1, palette.bgBottom)
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, width, height)
+  const cx = viewport.x + TEMPLATE_METRICS.ribbonCenterX * viewport.w
+  const cy = viewport.y + TEMPLATE_METRICS.ribbonCenterY * viewport.h
+  const maxW = TEMPLATE_METRICS.ribbonMaxTextWidth * viewport.w
 
-  // Soft decorative halos in corners
-  ctx.save()
-  ctx.globalAlpha = 0.14
-  ctx.fillStyle = palette.accentPrimary
-  ctx.beginPath()
-  ctx.arc(90, 90, 210, 0, Math.PI * 2)
-  ctx.fill()
+  let fontSize = 56
+  const minFontSize = 24
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
-  ctx.fillStyle = palette.accentSecondary
-  ctx.beginPath()
-  ctx.arc(width - 80, height - 110, 240, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-
-  // Tasteful geometric confetti pieces near the outer frame
-  const confetti = [
-    { x: 0.08, y: 0.12, r: 9, kind: 'dot', colorIdx: 0 },
-    { x: 0.15, y: 0.07, r: 14, kind: 'pill', rot: 0.5, colorIdx: 2 },
-    { x: 0.89, y: 0.09, r: 11, kind: 'dot', colorIdx: 2 },
-    { x: 0.93, y: 0.16, r: 16, kind: 'pill', rot: -0.6, colorIdx: 1 },
-    { x: 0.06, y: 0.48, r: 13, kind: 'pill', rot: 0.9, colorIdx: 3 },
-    { x: 0.94, y: 0.44, r: 8, kind: 'dot', colorIdx: 0 },
-    { x: 0.09, y: 0.84, r: 10, kind: 'dot', colorIdx: 2 },
-    { x: 0.91, y: 0.82, r: 15, kind: 'pill', rot: 0.4, colorIdx: 4 },
-    { x: 0.2, y: 0.92, r: 12, kind: 'pill', rot: -0.3, colorIdx: 0 },
-    { x: 0.82, y: 0.93, r: 9, kind: 'dot', colorIdx: 2 },
-  ]
-
-  ctx.save()
-  ctx.globalAlpha = 0.55
-  for (const piece of confetti) {
-    ctx.fillStyle =
-      palette.confettiColors[piece.colorIdx % palette.confettiColors.length]
-    const px = width * piece.x
-    const py = height * piece.y
-    if (piece.kind === 'dot') {
-      ctx.beginPath()
-      ctx.arc(px, py, piece.r, 0, Math.PI * 2)
-      ctx.fill()
-    } else {
-      ctx.save()
-      ctx.translate(px, py)
-      ctx.rotate(piece.rot ?? 0)
-      roundRect(ctx, -piece.r, -piece.r * 0.35, piece.r * 2, piece.r * 0.7, 5)
-      ctx.fill()
-      ctx.restore()
-    }
+  while (fontSize > minFontSize) {
+    ctx.font = `900 ${fontSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+    if (ctx.measureText(text).width <= maxW) break
+    fontSize -= 2
   }
-  ctx.restore()
+
+  ctx.fillStyle = '#03317e'
+  ctx.fillText(text, cx, cy)
+  ctx.textBaseline = 'alphabetic'
 }
 
-function drawLogoCentered(
-  ctx: CanvasRenderingContext2D,
-  logo: HTMLImageElement | null,
-  centerX: number,
-  topY: number,
-  maxW: number,
-  maxH: number
-): number {
-  if (!logo || !logo.complete || logo.naturalHeight === 0) {
-    return topY
-  }
-  const { sx, sy, sw, sh } = getVisibleBounds(logo)
-  let logoW = maxW
-  let logoH = (sh / sw) * logoW
-  if (logoH > maxH) {
-    logoH = maxH
-    logoW = (sw / sh) * logoH
-  }
-  ctx.drawImage(logo, sx, sy, sw, sh, centerX - logoW / 2, topY, logoW, logoH)
-  return topY + logoH
-}
-
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number
-): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return []
-
-  const lines: string[] = []
-  let current = words[0]
-
-  for (let i = 1; i < words.length; i++) {
-    const candidate = `${current} ${words[i]}`
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate
-    } else {
-      lines.push(current)
-      current = words[i]
-      if (lines.length === maxLines - 1) {
-        // Append remaining words and ellipsize if needed
-        let rest = words.slice(i).join(' ')
-        while (
-          rest.length > 3 &&
-          ctx.measureText(`${rest}…`).width > maxWidth
-        ) {
-          rest = rest.slice(0, -1).trimEnd()
-        }
-        lines.push(
-          ctx.measureText(words.slice(i).join(' ')).width <= maxWidth
-            ? words.slice(i).join(' ')
-            : `${rest}…`
-        )
-        return lines
-      }
-    }
-  }
-
-  lines.push(current)
-  return lines
-}
-
-function drawCircularCoverPhoto(
+function drawPolaroidPhoto(
   ctx: CanvasRenderingContext2D,
   photo: HTMLImageElement,
-  cx: number,
-  cy: number,
-  radius: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
   zoom: number,
-  offsetYPercent: number,
-  palette: ThemePalette
+  offsetXPercent: number,
+  offsetYPercent: number
 ) {
-  // Outer soft shadow & golden/accent ring
-  ctx.save()
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.16)'
-  ctx.shadowBlur = 32
-  ctx.shadowOffsetY = 12
-  ctx.fillStyle = '#ffffff'
-  ctx.beginPath()
-  ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-
-  // Accent outer stroke ring
-  ctx.save()
-  ctx.strokeStyle = palette.accentSecondary
-  ctx.lineWidth = 6
-  ctx.beginPath()
-  ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.restore()
-
-  // Clipped circular photo with cover framing + zoom + vertical framing
   ctx.save()
   ctx.beginPath()
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+  ctx.rect(x, y, w, h)
   ctx.closePath()
   ctx.clip()
 
-  const diameter = radius * 2
   const natW = photo.naturalWidth || photo.width
   const natH = photo.naturalHeight || photo.height
 
-  const baseScale = Math.max(diameter / natW, diameter / natH)
+  const baseScale = Math.max(w / natW, h / natH)
   const scale = baseScale * Math.max(1, Math.min(2, zoom))
   const drawW = natW * scale
   const drawH = natH * scale
 
-  const clampedOffsetPct = Math.max(-100, Math.min(100, offsetYPercent))
-  const maxShiftY = Math.max(0, (drawH - diameter) / 2)
-  const verticalShift = (clampedOffsetPct / 100) * maxShiftY
+  const maxShiftX = Math.max(0, (drawW - w) / 2)
+  const maxShiftY = Math.max(0, (drawH - h) / 2)
+  const clampedX = Math.max(-100, Math.min(100, offsetXPercent))
+  const clampedY = Math.max(-100, Math.min(100, offsetYPercent))
 
-  const drawX = cx - drawW / 2
-  const drawY = cy - drawH / 2 + verticalShift
+  const drawX = x + (w - drawW) / 2 + (clampedX / 100) * maxShiftX
+  const drawY = y + (h - drawH) / 2 + (clampedY / 100) * maxShiftY
 
   ctx.drawImage(photo, drawX, drawY, drawW, drawH)
-  ctx.restore()
-
-  // Inner crisp white border
-  ctx.save()
-  ctx.strokeStyle = '#ffffff'
-  ctx.lineWidth = 5
-  ctx.beginPath()
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-  ctx.stroke()
   ctx.restore()
 }
 
@@ -408,11 +236,10 @@ export async function renderIndividualBirthdayCard(
 ): Promise<void> {
   const isStory = options.format === 'story'
   const width = 1080
-  const height = isStory ? 1920 : 1080
+  const height = isStory ? 1920 : 1350
 
-  const palette = PALETTES[options.theme]
-  const [logo, photo] = await Promise.all([
-    loadImage('/images/masterclin-logo.png'),
+  const [template, photo] = await Promise.all([
+    loadImage(TEMPLATE_SRC),
     loadImage(options.photoSrc),
   ])
 
@@ -423,192 +250,85 @@ export async function renderIndividualBirthdayCard(
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  drawDecorations(ctx, width, height, palette)
+  // 1. Official Masterclin Template Base
+  const viewport = drawTemplateBase(ctx, template, width, height)
 
-  // Main elevated card container
-  const marginX = 64
-  const marginTop = isStory ? 110 : 54
-  const marginBottom = isStory ? 110 : 54
-  const cardX = marginX
-  const cardY = marginTop
-  const cardW = width - marginX * 2
-  const cardH = height - marginTop - marginBottom
+  // 2. Month (or Day + Month) inside the curved light-blue ribbon
+  const monthName = (MONTH_NAMES_PT[options.birthMonth - 1] ?? '').toUpperCase()
+  const ribbonLabel = options.showDayInRibbon
+    ? `${String(options.birthDay).padStart(2, '0')} DE ${monthName}`
+    : monthName
+  drawRibbonText(ctx, viewport, ribbonLabel)
 
-  ctx.save()
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.10)'
-  ctx.shadowBlur = 40
-  ctx.shadowOffsetY = 16
-  ctx.fillStyle = palette.cardBg
-  roundRect(ctx, cardX, cardY, cardW, cardH, 36)
-  ctx.fill()
-  ctx.restore()
-
-  ctx.strokeStyle = palette.cardBorder
-  ctx.lineWidth = 3
-  roundRect(ctx, cardX, cardY, cardW, cardH, 36)
-  ctx.stroke()
-
-  // Top accent ribbon inside card
-  ctx.save()
-  roundRect(ctx, cardX, cardY, cardW, cardH, 36)
-  ctx.clip()
-  const topBarGrad = ctx.createLinearGradient(
-    cardX,
-    cardY,
-    cardX + cardW,
-    cardY
-  )
-  topBarGrad.addColorStop(0, palette.accentPrimary)
-  topBarGrad.addColorStop(1, palette.accentSecondary)
-  ctx.fillStyle = topBarGrad
-  ctx.fillRect(cardX, cardY, cardW, 16)
-  ctx.restore()
-
-  const centerX = width / 2
-
-  // 1. Masterclin Logo
-  const logoBottom = drawLogoCentered(
-    ctx,
-    logo,
-    centerX,
-    cardY + (isStory ? 62 : 42),
-    isStory ? 410 : 330,
-    isStory ? 105 : 82
-  )
-
-  // 2. Title "FELIZ ANIVERSÁRIO!"
-  const titleY = logoBottom + (isStory ? 84 : 58)
-  ctx.textAlign = 'center'
-  ctx.fillStyle = palette.titleColor
-  ctx.font = `800 ${isStory ? 56 : 44}px "Inter", system-ui, -apple-system, sans-serif`
-  ctx.fillText('FELIZ ANIVERSÁRIO!', centerX, titleY)
-
-  // 3. Date Pill (DD de Mês — NEVER age/birth year)
-  const monthName = MONTH_NAMES_PT[options.birthMonth - 1] ?? ''
-  const dateText = `${String(options.birthDay).padStart(2, '0')} DE ${monthName.toUpperCase()}`
-  ctx.font = `700 ${isStory ? 24 : 20}px "Inter", system-ui, -apple-system, sans-serif`
-  const pillPadX = 32
-  const pillW = ctx.measureText(dateText).width + pillPadX * 2
-  const pillH = isStory ? 52 : 44
-  const pillY = titleY + (isStory ? 28 : 18)
-
-  ctx.fillStyle = palette.accentSoftBg
-  roundRect(ctx, centerX - pillW / 2, pillY, pillW, pillH, pillH / 2)
-  ctx.fill()
-  ctx.strokeStyle = palette.accentSoftBorder
-  ctx.lineWidth = 2
-  ctx.stroke()
-
-  ctx.fillStyle = palette.accentPrimary
-  ctx.fillText(dateText, centerX, pillY + (isStory ? 34 : 29))
-
-  // 4. Circular Photo Frame
-  const photoRadius = isStory ? 235 : 162
-  const photoCenterY = pillY + pillH + (isStory ? 295 : 196)
+  // 3. Employee Photo inside Polaroid window
+  const photoX = viewport.x + TEMPLATE_METRICS.photoX * viewport.w
+  const photoY = viewport.y + TEMPLATE_METRICS.photoY * viewport.h
+  const photoW = TEMPLATE_METRICS.photoW * viewport.w
+  const photoH = TEMPLATE_METRICS.photoH * viewport.h
 
   if (photo?.complete && photo.naturalHeight > 0) {
-    drawCircularCoverPhoto(
+    drawPolaroidPhoto(
       ctx,
       photo,
-      centerX,
-      photoCenterY,
-      photoRadius,
+      photoX,
+      photoY,
+      photoW,
+      photoH,
       options.photoZoom,
-      options.photoOffsetY,
-      palette
+      options.photoOffsetX,
+      options.photoOffsetY
     )
   }
 
-  // 5. Employee Name
-  const nameStartY = photoCenterY + photoRadius + (isStory ? 96 : 64)
+  // 4. Employee Name (and optional role/unit subtitle) in Polaroid bottom white strip
+  const stripTop = viewport.y + TEMPLATE_METRICS.nameStripTopY * viewport.h
+  const stripBottom =
+    viewport.y + TEMPLATE_METRICS.nameStripBottomY * viewport.h
+  const stripCenterY = (stripTop + stripBottom) / 2
+  const nameCenterX = viewport.x + TEMPLATE_METRICS.nameCenterX * viewport.w
+  const maxNameW = TEMPLATE_METRICS.nameMaxWidth * viewport.w
+
   const displayName = options.displayName.trim() || 'Colaborador'
-  const nameFontSize =
-    displayName.length > 26 ? (isStory ? 44 : 34) : isStory ? 52 : 40
-  ctx.fillStyle = palette.textPrimary
-  ctx.font = `800 ${nameFontSize}px "Inter", system-ui, -apple-system, sans-serif`
-  const nameLines = wrapTextLines(ctx, displayName, cardW - 110, 2)
-  const nameLineH = nameFontSize * 1.18
-  nameLines.forEach((line, idx) => {
-    ctx.fillText(line, centerX, nameStartY + idx * nameLineH)
-  })
-
-  let cursorY = nameStartY + (nameLines.length - 1) * nameLineH
-
-  // 6. Optional Role & Unit/Department Subtitle
-  const metaParts: string[] = []
-  if (options.showRole && options.roleTitle.trim()) {
-    metaParts.push(options.roleTitle.trim())
+  const subtitleParts: string[] = []
+  if (options.showSubtitle) {
+    if (options.roleTitle.trim()) subtitleParts.push(options.roleTitle.trim())
+    if (options.unitName) subtitleParts.push(options.unitName)
   }
-  if (options.showUnit) {
-    const locationParts = [options.departmentName, options.unitName].filter(
-      Boolean
-    )
-    if (locationParts.length > 0) {
-      metaParts.push(locationParts.join(' • '))
-    }
-  }
+  const subtitleText = subtitleParts.join(' • ')
 
-  if (metaParts.length > 0) {
-    cursorY += isStory ? 44 : 34
-    ctx.fillStyle = palette.accentPrimary
-    ctx.font = `600 ${isStory ? 26 : 21}px "Inter", system-ui, -apple-system, sans-serif`
-    const metaLines = wrapTextLines(
-      ctx,
-      metaParts.join('  |  '),
-      cardW - 120,
-      2
-    )
-    metaLines.forEach((line, idx) => {
-      ctx.fillText(line, centerX, cursorY + idx * (isStory ? 34 : 26))
-    })
-    cursorY += (metaLines.length - 1) * (isStory ? 34 : 26)
-  }
-
-  // Subtle decorative divider
-  cursorY += isStory ? 46 : 26
-  ctx.fillStyle = palette.accentSecondary
-  roundRect(ctx, centerX - 60, cursorY, 120, 5, 3)
-  ctx.fill()
-
-  // 7. Celebration Message
-  const footerHeight = isStory ? 96 : 74
-  const footerY = cardY + cardH - footerHeight
-  const messageText = options.message.trim()
-  if (messageText) {
-    const msgFontSize = isStory ? 30 : 22
-    const msgLineH = isStory ? 44 : 32
-    ctx.fillStyle = palette.textSecondary
-    ctx.font = `500 ${msgFontSize}px "Inter", system-ui, -apple-system, sans-serif`
-    const msgLines = wrapTextLines(
-      ctx,
-      messageText,
-      cardW - 140,
-      isStory ? 5 : 3
-    )
-    const msgStartY = Math.min(
-      cursorY + (isStory ? 68 : 42),
-      footerY - msgLines.length * msgLineH - 22
-    )
-    msgLines.forEach((line, idx) => {
-      ctx.fillText(line, centerX, msgStartY + idx * msgLineH)
-    })
-  }
-
-  // 8. Footer Strip inside card
-  ctx.save()
-  roundRect(ctx, cardX, cardY, cardW, cardH, 36)
-  ctx.clip()
-  ctx.fillStyle = palette.footerBg
-  ctx.fillRect(cardX, footerY, cardW, footerHeight)
-  ctx.fillStyle = palette.footerText
-  ctx.font = `700 ${isStory ? 22 : 18}px "Inter", system-ui, -apple-system, sans-serif`
   ctx.textAlign = 'center'
-  ctx.fillText(
-    'COM CARINHO, EQUIPE MASTERCLIN',
-    centerX,
-    footerY + footerHeight / 2 + (isStory ? 8 : 6)
-  )
-  ctx.restore()
+  ctx.textBaseline = 'middle'
+
+  if (subtitleText) {
+    let nameSize = 36
+    while (nameSize > 22) {
+      ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(displayName).width <= maxNameW) break
+      nameSize -= 2
+    }
+    ctx.fillStyle = '#0b3b75'
+    ctx.fillText(displayName, nameCenterX, stripCenterY - 14)
+
+    let subSize = 19
+    while (subSize > 13) {
+      ctx.font = `500 ${subSize}px "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(subtitleText).width <= maxNameW) break
+      subSize -= 1
+    }
+    ctx.fillStyle = '#476b99'
+    ctx.fillText(subtitleText, nameCenterX, stripCenterY + 21)
+  } else {
+    let nameSize = 52
+    while (nameSize > 24) {
+      ctx.font = `500 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(displayName).width <= maxNameW) break
+      nameSize -= 2
+    }
+    ctx.fillStyle = '#0b3b75'
+    ctx.fillText(displayName, nameCenterX, stripCenterY + 2)
+  }
+
+  ctx.textBaseline = 'alphabetic'
 }
 
 export async function renderCollectiveBirthdayCard(
@@ -618,11 +338,9 @@ export async function renderCollectiveBirthdayCard(
 ): Promise<void> {
   const isStory = options.format === 'story'
   const width = 1080
-  const height = isStory ? 1920 : 1080
+  const height = isStory ? 1920 : 1350
 
-  const palette = PALETTES[options.theme]
-  const logo = await loadImage('/images/masterclin-logo.png')
-
+  const template = await loadImage(TEMPLATE_SRC)
   if (signal?.isCancelled()) return
 
   canvas.width = width
@@ -630,217 +348,166 @@ export async function renderCollectiveBirthdayCard(
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  drawDecorations(ctx, width, height, palette)
+  // 1. Official Masterclin Template Base
+  const viewport = drawTemplateBase(ctx, template, width, height)
 
-  const marginX = 56
-  const marginTop = isStory ? 96 : 48
-  const marginBottom = isStory ? 96 : 48
-  const cardX = marginX
-  const cardY = marginTop
-  const cardW = width - marginX * 2
-  const cardH = height - marginTop - marginBottom
-
-  ctx.save()
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.10)'
-  ctx.shadowBlur = 40
-  ctx.shadowOffsetY = 16
-  ctx.fillStyle = palette.cardBg
-  roundRect(ctx, cardX, cardY, cardW, cardH, 34)
-  ctx.fill()
-  ctx.restore()
-
-  ctx.strokeStyle = palette.cardBorder
-  ctx.lineWidth = 3
-  roundRect(ctx, cardX, cardY, cardW, cardH, 34)
-  ctx.stroke()
-
-  // Top gradient ribbon
-  ctx.save()
-  roundRect(ctx, cardX, cardY, cardW, cardH, 34)
-  ctx.clip()
-  const topBarGrad = ctx.createLinearGradient(
-    cardX,
-    cardY,
-    cardX + cardW,
-    cardY
-  )
-  topBarGrad.addColorStop(0, palette.accentPrimary)
-  topBarGrad.addColorStop(1, palette.accentSecondary)
-  ctx.fillStyle = topBarGrad
-  ctx.fillRect(cardX, cardY, cardW, 14)
-  ctx.restore()
-
-  const centerX = width / 2
-  const logoBottom = drawLogoCentered(
-    ctx,
-    logo,
-    centerX,
-    cardY + (isStory ? 54 : 36),
-    isStory ? 380 : 300,
-    isStory ? 96 : 74
-  )
-
+  // 2. Month name inside the official curved ribbon
   const monthName = (MONTH_NAMES_PT[options.month - 1] ?? '').toUpperCase()
+  drawRibbonText(ctx, viewport, monthName)
 
-  ctx.textAlign = 'center'
-  ctx.fillStyle = palette.titleColor
-  ctx.font = `800 ${isStory ? 48 : 38}px "Inter", system-ui, -apple-system, sans-serif`
-  const titleY = logoBottom + (isStory ? 72 : 52)
-  ctx.fillText(`ANIVERSARIANTES DE ${monthName}`, centerX, titleY)
-
-  // Subtitle / Unit Filter Pill
-  const badgeText = options.filterLabel
-    ? options.filterLabel.toUpperCase()
-    : 'EQUIPE MASTERCLIN • CELEBRANDO VIDAS'
-  ctx.font = `700 ${isStory ? 20 : 16}px "Inter", system-ui, -apple-system, sans-serif`
-  const pillW = ctx.measureText(badgeText).width + 48
-  const pillH = isStory ? 44 : 36
-  const pillY = titleY + (isStory ? 22 : 16)
-
-  ctx.fillStyle = palette.accentSoftBg
-  roundRect(ctx, centerX - pillW / 2, pillY, pillW, pillH, pillH / 2)
-  ctx.fill()
-  ctx.strokeStyle = palette.accentSoftBorder
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-
-  ctx.fillStyle = palette.accentPrimary
-  ctx.fillText(badgeText, centerX, pillY + (isStory ? 29 : 24))
-
-  // Editorial List Area (Option A — No individual photos)
-  const footerHeight = isStory ? 116 : 82
-  const footerY = cardY + cardH - footerHeight
-  const listTopY = pillY + pillH + (isStory ? 44 : 28)
-  const listBottomY = footerY - (isStory ? 36 : 24)
-  const availableH = Math.max(120, listBottomY - listTopY)
-
+  // 3. White Polaroid / Editorial Panel area
+  // Expands horizontally only when needed for 2-column layout (many birthdays) while preserving balloons
   const items = options.employees
-  const listPaddingX = 48
-  const listW = cardW - listPaddingX * 2
-  const listX = cardX + listPaddingX
+  const useTwoColumns = items.length > 10
 
-  if (items.length === 0) {
-    ctx.fillStyle = palette.textSecondary
-    ctx.font = '600 24px "Inter", system-ui, -apple-system, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(
-      'Nenhum aniversariante neste mês.',
-      centerX,
-      listTopY + availableH / 2
-    )
-  } else {
-    const singleColLimit = isStory ? 12 : 7
-    const columns = items.length > singleColLimit ? 2 : 1
-    const colGap = 24
-    const colW = columns === 2 ? (listW - colGap) / 2 : listW
-    const rowsPerCol = Math.ceil(items.length / columns)
-    const rowGap = rowsPerCol > 12 ? 8 : 12
-    const rawRowH = (availableH - (rowsPerCol - 1) * rowGap) / rowsPerCol
-    const rowH = Math.max(40, Math.min(isStory ? 88 : 74, rawRowH))
+  const panelW = useTwoColumns
+    ? Math.round(viewport.w * 0.74)
+    : Math.round(TEMPLATE_METRICS.polaroidW * viewport.w)
+  const panelX = Math.round(
+    viewport.x + TEMPLATE_METRICS.nameCenterX * viewport.w - panelW / 2
+  )
+  const panelY = Math.round(
+    viewport.y + TEMPLATE_METRICS.polaroidY * viewport.h
+  )
+  const panelH = Math.round(TEMPLATE_METRICS.polaroidH * viewport.h)
 
-    const totalGridH = rowsPerCol * rowH + (rowsPerCol - 1) * rowGap
-    const startY = listTopY + Math.max(0, (availableH - totalGridH) / 2)
-
-    const compact = rowH < 54
-    const nameSize = compact
-      ? columns === 2
-        ? 17
-        : 20
-      : columns === 2
-        ? 20
-        : 24
-    const metaSize = compact ? 13 : columns === 2 ? 14 : 16
-    const badgeW = compact ? 64 : 78
-    const badgeH = Math.min(rowH - 12, compact ? 30 : 40)
-
-    items.forEach((emp, index) => {
-      const col = columns === 2 ? Math.floor(index / rowsPerCol) : 0
-      const row = columns === 2 ? index % rowsPerCol : index
-
-      const rx = listX + col * (colW + colGap)
-      const ry = startY + row * (rowH + rowGap)
-
-      // Row card background
-      ctx.fillStyle = row % 2 === 0 ? '#f8fafc' : '#ffffff'
-      roundRect(ctx, rx, ry, colW, rowH, 14)
-      ctx.fill()
-      ctx.strokeStyle = palette.accentSoftBorder
-      ctx.lineWidth = 1.5
-      ctx.stroke()
-
-      // Day/Month pill on the left
-      const bx = rx + 14
-      const by = ry + (rowH - badgeH) / 2
-      ctx.fillStyle = palette.accentPrimary
-      roundRect(ctx, bx, by, badgeW, badgeH, 10)
-      ctx.fill()
-
-      const dayStr = `${String(emp.birthDay).padStart(2, '0')}/${String(emp.birthMonth).padStart(2, '0')}`
-      ctx.fillStyle = '#ffffff'
-      ctx.textAlign = 'center'
-      ctx.font = `800 ${compact ? 15 : 18}px "Inter", system-ui, -apple-system, sans-serif`
-      ctx.fillText(dayStr, bx + badgeW / 2, by + badgeH / 2 + (compact ? 5 : 6))
-
-      // Name + Unit/Department on the right
-      const textX = bx + badgeW + 16
-      const maxTextW = rx + colW - textX - 14
-      const unitOrDept = [emp.unit?.name, emp.department?.name]
-        .filter(Boolean)
-        .join(' • ')
-
-      ctx.textAlign = 'left'
-      ctx.fillStyle = palette.textPrimary
-      ctx.font = `700 ${nameSize}px "Inter", system-ui, -apple-system, sans-serif`
-
-      let nameToDraw = emp.fullName
-      while (
-        nameToDraw.length > 4 &&
-        ctx.measureText(nameToDraw).width > maxTextW
-      ) {
-        nameToDraw = `${nameToDraw.slice(0, -2).trimEnd()}…`
-      }
-
-      if (unitOrDept && !compact) {
-        ctx.fillText(nameToDraw, textX, ry + rowH / 2 - 2)
-        ctx.fillStyle = palette.textSecondary
-        ctx.font = `500 ${metaSize}px "Inter", system-ui, -apple-system, sans-serif`
-        let metaToDraw = unitOrDept
-        while (
-          metaToDraw.length > 4 &&
-          ctx.measureText(metaToDraw).width > maxTextW
-        ) {
-          metaToDraw = `${metaToDraw.slice(0, -2).trimEnd()}…`
-        }
-        ctx.fillText(metaToDraw, textX, ry + rowH / 2 + metaSize + 4)
-      } else {
-        ctx.fillText(nameToDraw, textX, ry + rowH / 2 + nameSize * 0.35)
-      }
-    })
+  if (useTwoColumns) {
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 20, 60, 0.25)'
+    ctx.shadowBlur = 24
+    ctx.shadowOffsetY = 8
+    ctx.fillStyle = '#ffffff'
+    roundRect(ctx, panelX, panelY, panelW, panelH, 10)
+    ctx.fill()
+    ctx.restore()
   }
 
-  // Footer
-  ctx.save()
-  roundRect(ctx, cardX, cardY, cardW, cardH, 34)
-  ctx.clip()
-  ctx.fillStyle = palette.footerBg
-  ctx.fillRect(cardX, footerY, cardW, footerHeight)
-  ctx.fillStyle = palette.footerText
-  ctx.textAlign = 'center'
-  ctx.font = `600 ${isStory ? 22 : 17}px "Inter", system-ui, -apple-system, sans-serif`
-  const footerText =
-    options.subtitle.trim() ||
-    'Parabéns a todos os aniversariantes! Saúde, sucesso e muitas realizações.'
-  const footerLines = wrapTextLines(ctx, footerText, cardW - 100, 2)
-  const lineH = isStory ? 30 : 24
-  const startFooterTextY =
-    footerY +
-    footerHeight / 2 -
-    ((footerLines.length - 1) * lineH) / 2 +
-    (isStory ? 7 : 6)
-  footerLines.forEach((line, idx) => {
-    ctx.fillText(line, centerX, startFooterTextY + idx * lineH)
+  const innerPadX = useTwoColumns ? 26 : 24
+  const innerPadTop = 22
+  const innerPadBottom = 22
+  let cursorY = panelY + innerPadTop
+
+  // Optional Unit / Department Filter Header inside white panel
+  if (options.filterLabel) {
+    const pillText = options.filterLabel.toUpperCase()
+    ctx.font = '700 16px "Inter", system-ui, -apple-system, sans-serif'
+    const pillW = Math.min(
+      panelW - innerPadX * 2,
+      ctx.measureText(pillText).width + 32
+    )
+    const pillH = 30
+    const pillX = panelX + (panelW - pillW) / 2
+    ctx.fillStyle = '#e6f0fa'
+    roundRect(ctx, pillX, cursorY, pillW, pillH, 15)
+    ctx.fill()
+    ctx.fillStyle = '#03317e'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(pillText, panelX + panelW / 2, cursorY + pillH / 2 + 1)
+    ctx.textBaseline = 'alphabetic'
+    cursorY += pillH + 16
+  }
+
+  const listX = panelX + innerPadX
+  const listW = panelW - innerPadX * 2
+  const availableH = panelY + panelH - innerPadBottom - cursorY
+
+  if (items.length === 0) {
+    ctx.fillStyle = '#476b99'
+    ctx.font = '600 22px "Inter", system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(
+      'Nenhum aniversariante neste mês.',
+      panelX + panelW / 2,
+      cursorY + availableH / 2
+    )
+    ctx.textBaseline = 'alphabetic'
+    return
+  }
+
+  const columns = useTwoColumns ? 2 : 1
+  const colGap = 18
+  const colW = columns === 2 ? (listW - colGap) / 2 : listW
+  const rowsPerCol = Math.ceil(items.length / columns)
+  const rowGap = rowsPerCol > 12 ? 7 : 10
+  const rawRowH = (availableH - (rowsPerCol - 1) * rowGap) / rowsPerCol
+  const rowH = Math.max(36, Math.min(68, rawRowH))
+
+  const totalGridH = rowsPerCol * rowH + (rowsPerCol - 1) * rowGap
+  const startY = cursorY + Math.max(0, (availableH - totalGridH) / 2)
+
+  const compact = rowH < 50
+  const nameSize = compact ? (columns === 2 ? 15 : 18) : columns === 2 ? 17 : 21
+  const metaSize = compact ? 11 : 13
+  const badgeW = compact ? 54 : 66
+  const badgeH = Math.min(rowH - 10, compact ? 26 : 36)
+
+  items.forEach((emp, index) => {
+    const col = columns === 2 ? Math.floor(index / rowsPerCol) : 0
+    const row = columns === 2 ? index % rowsPerCol : index
+
+    const rx = listX + col * (colW + colGap)
+    const ry = startY + row * (rowH + rowGap)
+
+    ctx.fillStyle = row % 2 === 0 ? '#f1f6fc' : '#ffffff'
+    roundRect(ctx, rx, ry, colW, rowH, 10)
+    ctx.fill()
+    ctx.strokeStyle = '#cfe1f5'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+
+    // Day/Month Badge
+    const bx = rx + 10
+    const by = ry + (rowH - badgeH) / 2
+    ctx.fillStyle = '#03317e'
+    roundRect(ctx, bx, by, badgeW, badgeH, 8)
+    ctx.fill()
+
+    const dayStr = `${String(emp.birthDay).padStart(2, '0')}/${String(emp.birthMonth).padStart(2, '0')}`
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `800 ${compact ? 13 : 16}px "Inter", system-ui, -apple-system, sans-serif`
+    ctx.fillText(dayStr, bx + badgeW / 2, by + badgeH / 2 + 1)
+
+    // Name + Unit/Dept
+    const textX = bx + badgeW + 12
+    const maxTextW = rx + colW - textX - 10
+    const unitOrDept = [emp.unit?.name, emp.department?.name]
+      .filter(Boolean)
+      .join(' • ')
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#0b3b75'
+    ctx.font = `700 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+
+    let nameToDraw = emp.fullName
+    while (
+      nameToDraw.length > 4 &&
+      ctx.measureText(nameToDraw).width > maxTextW
+    ) {
+      nameToDraw = `${nameToDraw.slice(0, -2).trimEnd()}…`
+    }
+
+    if (unitOrDept && !compact) {
+      ctx.fillText(nameToDraw, textX, ry + rowH / 2 - 8)
+      ctx.fillStyle = '#476b99'
+      ctx.font = `500 ${metaSize}px "Inter", system-ui, -apple-system, sans-serif`
+      let metaToDraw = unitOrDept
+      while (
+        metaToDraw.length > 4 &&
+        ctx.measureText(metaToDraw).width > maxTextW
+      ) {
+        metaToDraw = `${metaToDraw.slice(0, -2).trimEnd()}…`
+      }
+      ctx.fillText(metaToDraw, textX, ry + rowH / 2 + 12)
+    } else {
+      ctx.fillText(nameToDraw, textX, ry + rowH / 2 + 1)
+    }
   })
-  ctx.restore()
+
+  ctx.textBaseline = 'alphabetic'
 }
 
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

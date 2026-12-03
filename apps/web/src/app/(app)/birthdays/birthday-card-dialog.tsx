@@ -10,25 +10,22 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import type { EmployeeBirthdayItem } from '@/http/employees'
 import {
   AlertTriangle,
   Copy,
   Download,
-  Image as ImageIcon,
   ImagePlus,
   Loader2,
   RotateCcw,
   Share2,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  BIRTHDAY_MESSAGE_PRESETS,
   type BirthdayCardFormat,
-  type BirthdayCardTheme,
   MONTH_NAMES_PT,
   copyCanvasPngToClipboard,
   downloadCanvasPng,
@@ -79,22 +76,16 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const [format, setFormat] = useState<BirthdayCardFormat>('square')
-  const [theme, setTheme] = useState<BirthdayCardTheme>('masterclin')
+  const [format, setFormat] = useState<BirthdayCardFormat>('portrait')
   const [displayName, setDisplayName] = useState('')
-  const [showRole, setShowRole] = useState(true)
-  const [showUnit, setShowUnit] = useState(true)
-  const [message, setMessage] = useState<string>(
-    BIRTHDAY_MESSAGE_PRESETS[0].text
-  )
-  const [collectiveSubtitle, setCollectiveSubtitle] = useState(
-    'Parabéns a todos os aniversariantes! Saúde, sucesso e muitas realizações.'
-  )
+  const [showDayInRibbon, setShowDayInRibbon] = useState(false)
+  const [showSubtitle, setShowSubtitle] = useState(false)
 
   // In-memory custom photo (never saved to DB, never overwrites 3x4 registration photo)
   const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(null)
   const [customPhotoName, setCustomPhotoName] = useState<string | null>(null)
   const [photoZoom, setPhotoZoom] = useState(1.0)
+  const [photoOffsetX, setPhotoOffsetX] = useState(0)
   const [photoOffsetY, setPhotoOffsetY] = useState(0)
 
   const [isExporting, setIsExporting] = useState(false)
@@ -109,16 +100,15 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
   // Reset form state whenever dialog opens or target employee changes
   useEffect(() => {
     if (!open) return
-    setFormat('square')
-    setTheme('masterclin')
+    setFormat('portrait')
     setPhotoZoom(1.0)
+    setPhotoOffsetX(0)
     setPhotoOffsetY(0)
+    setShowDayInRibbon(false)
+    setShowSubtitle(false)
 
     if (mode === 'individual' && employee) {
-      setDisplayName(employee.fullName)
-      setShowRole(true)
-      setShowUnit(true)
-      setMessage(BIRTHDAY_MESSAGE_PRESETS[0].text)
+      setDisplayName(suggestShortName(employee.fullName))
       setCustomPhotoUrl((prev) => {
         if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev)
         return null
@@ -165,12 +155,11 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
             birthMonth: employee.birthMonth,
             photoSrc: effectivePhotoUrl,
             photoZoom,
+            photoOffsetX,
             photoOffsetY,
-            showRole,
-            showUnit,
-            message,
+            showDayInRibbon,
+            showSubtitle,
             format,
-            theme,
           },
           signal
         )
@@ -184,9 +173,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
             month: collectiveMonth,
             employees: collectiveEmployees,
             filterLabel: collectiveFilterLabel,
-            subtitle: collectiveSubtitle,
             format,
-            theme,
           },
           signal
         )
@@ -204,13 +191,11 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
     effectivePhotoUrl,
     displayName,
     photoZoom,
+    photoOffsetX,
     photoOffsetY,
-    showRole,
-    showUnit,
-    message,
+    showDayInRibbon,
+    showSubtitle,
     format,
-    theme,
-    collectiveSubtitle,
     collectiveMonth,
     collectiveEmployees,
     collectiveFilterLabel,
@@ -238,6 +223,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
     })
     setCustomPhotoName(file.name)
     setPhotoZoom(1.0)
+    setPhotoOffsetX(0)
     setPhotoOffsetY(0)
   }
 
@@ -248,16 +234,17 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
     })
     setCustomPhotoName(null)
     setPhotoZoom(1.0)
+    setPhotoOffsetX(0)
     setPhotoOffsetY(0)
   }
 
   function getExportFilename() {
-    const dims = format === 'story' ? '1080x1920' : '1080x1080'
+    const dims = format === 'story' ? '1080x1920' : '1080x1350'
     if (mode === 'individual' && employee) {
       return `aniversario-${slugifyFilename(displayName || employee.fullName)}-${dims}.png`
     }
     const monthSlug = slugifyFilename(
-      MONTH_NAMES_PT[(mode === 'collective' ? props.month : 1) - 1] ?? 'mes'
+      MONTH_NAMES_PT[(collectiveMonth ?? 1) - 1] ?? 'mes'
     )
     return `aniversariantes-${monthSlug}-${dims}.png`
   }
@@ -309,7 +296,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
       const title =
         mode === 'individual' && employee
           ? `Feliz Aniversário, ${displayName || employee.fullName}!`
-          : `Aniversariantes de ${MONTH_NAMES_PT[(mode === 'collective' ? props.month : 1) - 1]}`
+          : `Aniversariantes de ${MONTH_NAMES_PT[(collectiveMonth ?? 1) - 1]}`
       const shared = await shareCanvasPng(canvas, getExportFilename(), title)
       if (!shared) {
         toast.info(
@@ -328,19 +315,19 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
   const titleText =
     mode === 'individual'
       ? 'Gerar Card de Aniversário'
-      : `Card Coletivo — ${MONTH_NAMES_PT[(mode === 'collective' ? props.month : 1) - 1]}`
+      : `Card Coletivo — ${MONTH_NAMES_PT[(collectiveMonth ?? 1) - 1]}`
 
   const descriptionText =
     mode === 'individual'
-      ? 'Personalize a homenagem e envie uma foto comemorativa (usada apenas nesta arte, sem alterar a foto 3×4 da ficha).'
-      : 'Pôster editorial do mês pronto para compartilhar nos grupos e murais internos.'
+      ? 'Modelo oficial Masterclin. Envie uma foto comemorativa (usada apenas nesta arte, sem alterar a foto 3×4 da ficha).'
+      : 'Modelo oficial Masterclin com a lista editorial completa dos aniversariantes do mês.'
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl w-[95vw] max-h-[92vh] !flex flex-col gap-0 !p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
           <DialogTitle className="flex items-center gap-2 text-primary">
-            <ImageIcon className="h-5 w-5" />
+            <Sparkles className="h-5 w-5" />
             <span>{titleText}</span>
           </DialogTitle>
           <DialogDescription>{descriptionText}</DialogDescription>
@@ -350,66 +337,34 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Controls */}
             <div className="lg:col-span-5 space-y-4">
-              {/* Format & Theme */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-on-surface-variant">
-                    Formato
-                  </Label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setFormat('square')}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                        format === 'square'
-                          ? 'border-primary bg-primary/10 text-primary font-semibold'
-                          : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
-                      }`}
-                    >
-                      1:1 Feed
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormat('story')}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                        format === 'story'
-                          ? 'border-primary bg-primary/10 text-primary font-semibold'
-                          : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
-                      }`}
-                    >
-                      9:16 Stories
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-on-surface-variant">
-                    Tema Visual
-                  </Label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setTheme('masterclin')}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                        theme === 'masterclin'
-                          ? 'border-primary bg-primary/10 text-primary font-semibold'
-                          : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
-                      }`}
-                    >
-                      Masterclin
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTheme('festive')}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                        theme === 'festive'
-                          ? 'border-amber-500 bg-amber-50 text-amber-800 font-semibold'
-                          : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
-                      }`}
-                    >
-                      Dourado
-                    </button>
-                  </div>
+              {/* Format */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-on-surface-variant">
+                  Formato da Imagem
+                </Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormat('portrait')}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      format === 'portrait'
+                        ? 'border-primary bg-primary/10 text-primary font-semibold'
+                        : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
+                    }`}
+                  >
+                    Padrão 4:5 (Feed / WhatsApp)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormat('story')}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      format === 'story'
+                        ? 'border-primary bg-primary/10 text-primary font-semibold'
+                        : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
+                    }`}
+                  >
+                    Vertical 9:16 (Stories / Status)
+                  </button>
                 </div>
               </div>
 
@@ -423,19 +378,17 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                         : 'border-surface-container bg-surface-container/25'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-on-surface">
-                          Foto do Card (em memória)
-                        </p>
-                        <p className="text-[11px] text-on-surface-variant">
-                          {customPhotoUrl
-                            ? `Usando foto enviada: ${customPhotoName}`
-                            : registeredPhotoUrl
-                              ? 'Usando foto 3×4 da ficha como padrão.'
-                              : 'Sem foto no cadastro — envie uma foto para liberar o card.'}
-                        </p>
-                      </div>
+                    <div>
+                      <p className="text-xs font-semibold text-on-surface">
+                        Foto do Card (em memória)
+                      </p>
+                      <p className="text-[11px] text-on-surface-variant">
+                        {customPhotoUrl
+                          ? `Usando foto enviada: ${customPhotoName}`
+                          : registeredPhotoUrl
+                            ? 'Usando foto 3×4 da ficha como padrão.'
+                            : 'Sem foto no cadastro — envie uma foto para liberar o card.'}
+                      </p>
                     </div>
 
                     <input
@@ -490,7 +443,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                     </div>
 
                     {effectivePhotoUrl && (
-                      <div className="grid grid-cols-2 gap-3 pt-1 border-t border-surface-container/60">
+                      <div className="space-y-2.5 pt-2 border-t border-surface-container/60">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
                             <span>Zoom</span>
@@ -508,26 +461,51 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                             className="w-full accent-primary cursor-pointer"
                           />
                         </div>
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
-                            <span>Enquadramento</span>
-                            <span>
-                              {photoOffsetY > 0
-                                ? `+${photoOffsetY}%`
-                                : `${photoOffsetY}%`}
-                            </span>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
+                              <span>Horizontal</span>
+                              <span>
+                                {photoOffsetX > 0
+                                  ? `+${photoOffsetX}%`
+                                  : `${photoOffsetX}%`}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={photoOffsetX}
+                              onChange={(e) =>
+                                setPhotoOffsetX(Number(e.target.value))
+                              }
+                              className="w-full accent-primary cursor-pointer"
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min={-100}
-                            max={100}
-                            step={5}
-                            value={photoOffsetY}
-                            onChange={(e) =>
-                              setPhotoOffsetY(Number(e.target.value))
-                            }
-                            className="w-full accent-primary cursor-pointer"
-                          />
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
+                              <span>Vertical</span>
+                              <span>
+                                {photoOffsetY > 0
+                                  ? `+${photoOffsetY}%`
+                                  : `${photoOffsetY}%`}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={photoOffsetY}
+                              onChange={(e) =>
+                                setPhotoOffsetY(Number(e.target.value))
+                              }
+                              className="w-full accent-primary cursor-pointer"
+                            />
+                          </div>
                         </div>
                       </div>
                     )}
@@ -540,7 +518,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                         htmlFor="card-display-name"
                         className="text-xs font-semibold text-on-surface-variant"
                       >
-                        Nome exibido no card
+                        Nome na Polaroid
                       </Label>
                       {employee.fullName.trim().split(/\s+/).length > 2 && (
                         <button
@@ -556,7 +534,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                         >
                           {displayName === employee.fullName
                             ? 'Abreviar nome'
-                            : 'Nome completo'}
+                            : 'Usar nome completo'}
                         </button>
                       )}
                     </div>
@@ -568,96 +546,53 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                     />
                   </div>
 
-                  {/* Toggles */}
-                  <div className="flex flex-wrap gap-4 pt-0.5">
+                  {/* Optional Display Toggles */}
+                  <div className="space-y-2 pt-1">
                     <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={showRole}
-                        onChange={(e) => setShowRole(e.target.checked)}
+                        checked={showDayInRibbon}
+                        onChange={(e) => setShowDayInRibbon(e.target.checked)}
                         className="rounded border-surface-container accent-primary"
                       />
-                      <span>Exibir cargo</span>
+                      <span>
+                        Mostrar o dia na faixa (ex.:{' '}
+                        {String(employee.birthDay).padStart(2, '0')} DE{' '}
+                        {(
+                          MONTH_NAMES_PT[employee.birthMonth - 1] ?? ''
+                        ).toUpperCase()}
+                        )
+                      </span>
                     </label>
-                    <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showUnit}
-                        onChange={(e) => setShowUnit(e.target.checked)}
-                        className="rounded border-surface-container accent-primary"
-                      />
-                      <span>Exibir unidade / setor</span>
-                    </label>
-                  </div>
 
-                  {/* Message + Presets */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label
-                        htmlFor="card-message"
-                        className="text-xs font-semibold text-on-surface-variant"
-                      >
-                        Mensagem de felicitação
-                      </Label>
-                      <div className="flex items-center gap-1">
-                        {BIRTHDAY_MESSAGE_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => setMessage(preset.text)}
-                            className="rounded-md bg-surface-container px-2 py-0.5 text-[10px] font-medium text-on-surface-variant hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <Textarea
-                      id="card-message"
-                      rows={3}
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      maxLength={220}
-                    />
+                    <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showSubtitle}
+                        onChange={(e) => setShowSubtitle(e.target.checked)}
+                        className="rounded border-surface-container accent-primary"
+                      />
+                      <span>Exibir cargo / unidade abaixo do nome</span>
+                    </label>
                   </div>
                 </>
               ) : (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-surface-container bg-surface-container/25 p-3.5 text-xs text-on-surface-variant space-y-1">
-                    <p className="font-semibold text-on-surface">
-                      Layout Editorial (sem foto individual)
-                    </p>
-                    <p>
-                      Lista todos os{' '}
-                      <strong>
-                        {mode === 'collective' ? props.employees.length : 0}
-                      </strong>{' '}
-                      aniversariantes do filtro atual ordenados por dia, com
-                      identidade Masterclin.
-                    </p>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label
-                      htmlFor="collective-subtitle"
-                      className="text-xs font-semibold text-on-surface-variant"
-                    >
-                      Frase do rodapé
-                    </Label>
-                    <Textarea
-                      id="collective-subtitle"
-                      rows={3}
-                      value={collectiveSubtitle}
-                      onChange={(e) => setCollectiveSubtitle(e.target.value)}
-                      maxLength={180}
-                    />
-                  </div>
+                <div className="rounded-xl border border-surface-container bg-surface-container/25 p-3.5 text-xs text-on-surface-variant space-y-1.5">
+                  <p className="font-semibold text-on-surface">
+                    Layout Editorial no Modelo Oficial Masterclin
+                  </p>
+                  <p>
+                    Lista todos os{' '}
+                    <strong>{collectiveEmployees?.length ?? 0}</strong>{' '}
+                    aniversariantes do filtro atual ordenados por dia dentro da
+                    moldura oficial do mês.
+                  </p>
                 </div>
               )}
             </div>
 
             {/* Right Column: Live High-Res Canvas Preview */}
-            <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-xl border border-surface-container bg-surface-container/35 p-4 min-h-[380px]">
+            <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-xl border border-surface-container bg-surface-container/35 p-4 min-h-[420px]">
               {isIndividualBlockedByMissingPhoto ? (
                 <div className="flex flex-col items-center justify-center text-center max-w-sm py-12 space-y-3">
                   <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
@@ -685,15 +620,15 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
                 <div className="w-full flex flex-col items-center gap-2">
                   <canvas
                     ref={canvasRef}
-                    className={`rounded-lg shadow-lg border border-surface-container/70 bg-white ${
+                    className={`rounded-lg shadow-lg border border-surface-container/70 bg-[#013e8e] ${
                       format === 'story'
-                        ? 'max-h-[520px] w-auto aspect-[9/16]'
-                        : 'max-h-[480px] w-full max-w-[480px] aspect-square'
+                        ? 'max-h-[540px] w-auto aspect-[9/16]'
+                        : 'max-h-[520px] w-auto aspect-[4/5]'
                     }`}
                   />
                   <span className="text-[11px] text-on-surface-variant">
                     Resolução de exportação:{' '}
-                    {format === 'story' ? '1080 × 1920 px' : '1080 × 1080 px'}{' '}
+                    {format === 'story' ? '1080 × 1920 px' : '1080 × 1350 px'}{' '}
                     (PNG alta definição)
                   </span>
                 </div>
