@@ -16,9 +16,70 @@ export interface PodiumCardRenderOptions {
   format: PodiumCardFormat
 }
 
+export interface UnifiedPodiumSlotOptions {
+  position: 1 | 2 | 3
+  displayName: string
+  photoSrc: string | null
+  photoZoom: number // 1.0 to 2.0
+  photoOffsetX: number // -100 to 100 (%)
+  photoOffsetY: number // -100 to 100 (%)
+}
+
+export interface UnifiedPodiumCardOptions {
+  slots: UnifiedPodiumSlotOptions[]
+  unitName: string | null
+  podiumMonth: string // YYYY-MM
+  showUnitAndMonth: boolean
+  format: PodiumCardFormat
+}
+
 const TEMPLATE_SRC = '/images/podium-card-template.png'
+const UNIFIED_TEMPLATE_SRC = '/images/podium-unified-template.png'
+const UNIFIED_MEDALS_SRC = '/images/podium-unified-medals.png'
 const TEMPLATE_NATIVE_W = 819
 const TEMPLATE_NATIVE_H = 1024
+
+// Exact normalized coordinates measured from the unified Top-3 template (819 x 1024)
+const UNIFIED_SLOTS_METRICS: Record<
+  1 | 2 | 3,
+  {
+    photoX: number
+    photoY: number
+    photoW: number
+    photoH: number
+    nameLeftX: number
+    nameRightX: number
+    nameCenterY: number
+  }
+> = {
+  1: {
+    photoX: 305 / TEMPLATE_NATIVE_W,
+    photoY: 275 / TEMPLATE_NATIVE_H,
+    photoW: 221 / TEMPLATE_NATIVE_W,
+    photoH: 253 / TEMPLATE_NATIVE_H,
+    nameLeftX: 311 / TEMPLATE_NATIVE_W,
+    nameRightX: 462 / TEMPLATE_NATIVE_W,
+    nameCenterY: 561 / TEMPLATE_NATIVE_H,
+  },
+  2: {
+    photoX: 168 / TEMPLATE_NATIVE_W,
+    photoY: 607 / TEMPLATE_NATIVE_H,
+    photoW: 221 / TEMPLATE_NATIVE_W,
+    photoH: 253 / TEMPLATE_NATIVE_H,
+    nameLeftX: 174 / TEMPLATE_NATIVE_W,
+    nameRightX: 330 / TEMPLATE_NATIVE_W,
+    nameCenterY: 893 / TEMPLATE_NATIVE_H,
+  },
+  3: {
+    photoX: 451 / TEMPLATE_NATIVE_W,
+    photoY: 607 / TEMPLATE_NATIVE_H,
+    photoW: 221 / TEMPLATE_NATIVE_W,
+    photoH: 253 / TEMPLATE_NATIVE_H,
+    nameLeftX: 457 / TEMPLATE_NATIVE_W,
+    nameRightX: 615 / TEMPLATE_NATIVE_W,
+    nameCenterY: 893 / TEMPLATE_NATIVE_H,
+  },
+}
 
 const MONTH_SHORT_PT = [
   'JAN',
@@ -352,6 +413,181 @@ export async function renderPodiumCard(
     ? formatMonthYearShort(options.podiumMonth)
     : null
   drawGoldenMedalRank(ctx, viewport, options.position, monthBadge || null)
+}
+
+function wrapLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  const lines: string[] = []
+  let current = words[0]
+
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${current} ${words[i]}`
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate
+    } else {
+      lines.push(current)
+      current = words[i]
+      if (lines.length === maxLines - 1) {
+        let rest = words.slice(i).join(' ')
+        while (
+          rest.length > 3 &&
+          ctx.measureText(`${rest}…`).width > maxWidth
+        ) {
+          rest = rest.slice(0, -1).trimEnd()
+        }
+        lines.push(
+          ctx.measureText(words.slice(i).join(' ')).width <= maxWidth
+            ? words.slice(i).join(' ')
+            : `${rest}…`
+        )
+        return lines
+      }
+    }
+  }
+  lines.push(current)
+  return lines
+}
+
+export async function renderUnifiedPodiumCard(
+  canvas: HTMLCanvasElement,
+  options: UnifiedPodiumCardOptions,
+  signal?: { isCancelled: () => boolean }
+): Promise<void> {
+  const isStory = options.format === 'story'
+  const width = 1080
+  const height = isStory ? 1920 : 1350
+
+  const [template, medalsOverlay, ...loadedPhotos] = await Promise.all([
+    loadImage(UNIFIED_TEMPLATE_SRC),
+    loadImage(UNIFIED_MEDALS_SRC),
+    ...options.slots.map((slot) =>
+      slot.photoSrc ? loadImage(slot.photoSrc) : Promise.resolve(null)
+    ),
+  ])
+
+  if (signal?.isCancelled()) return
+
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  // 1. Official Masterclin Unified Top-3 Template Base
+  const viewport = drawTemplateBase(ctx, template, width, height)
+
+  // 2. Draw each winner photo into its Polaroid window
+  options.slots.forEach((slot, idx) => {
+    const metrics = UNIFIED_SLOTS_METRICS[slot.position]
+    const photo = loadedPhotos[idx]
+    if (!metrics || !photo?.complete || photo.naturalHeight === 0) return
+
+    const px = viewport.x + metrics.photoX * viewport.w
+    const py = viewport.y + metrics.photoY * viewport.h
+    const pw = metrics.photoW * viewport.w
+    const ph = metrics.photoH * viewport.h
+
+    drawRoundedCoverPhoto(
+      ctx,
+      photo,
+      px,
+      py,
+      pw,
+      ph,
+      0,
+      slot.photoZoom,
+      slot.photoOffsetX,
+      slot.photoOffsetY
+    )
+  })
+
+  // 3. Re-composite the crisp 1 / 2 / 3 medals ON TOP of the bottom-right corner of the photos
+  if (medalsOverlay?.complete && medalsOverlay.naturalHeight > 0) {
+    ctx.drawImage(medalsOverlay, viewport.x, viewport.y, viewport.w, viewport.h)
+  }
+
+  // 4. Draw each winner's name centered in the bottom-left white strip of their Polaroid
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  for (const slot of options.slots) {
+    const metrics = UNIFIED_SLOTS_METRICS[slot.position]
+    if (!metrics) continue
+
+    const leftX = viewport.x + metrics.nameLeftX * viewport.w
+    const rightX = viewport.x + metrics.nameRightX * viewport.w
+    const centerX = (leftX + rightX) / 2
+    const centerY = viewport.y + metrics.nameCenterY * viewport.h
+    const maxW = rightX - leftX
+
+    const name = slot.displayName.trim() || 'Atendente'
+
+    // Try single line first (28px down to 20px), then fall back to 2 clean lines
+    let fontSize = 28
+    let singleLineFits = false
+    while (fontSize >= 20) {
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(name).width <= maxW) {
+        singleLineFits = true
+        break
+      }
+      fontSize -= 1
+    }
+
+    ctx.fillStyle = '#111827'
+    if (singleLineFits) {
+      ctx.fillText(name, centerX, centerY)
+    } else {
+      ctx.font =
+        '700 20px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif'
+      const lines = wrapLines(ctx, name, maxW, 2)
+      const lineH = 24
+      const startY = centerY - ((lines.length - 1) * lineH) / 2
+      lines.forEach((line, lineIdx) => {
+        ctx.fillText(line, centerX, startY + lineIdx * lineH)
+      })
+    }
+  }
+
+  // 5. Optional Unit + Month pill at the very bottom
+  if (options.showUnitAndMonth) {
+    const monthLabel = formatMonthYearShort(options.podiumMonth)
+    const parts = [
+      options.unitName ? options.unitName.toUpperCase() : null,
+      monthLabel || null,
+    ].filter(Boolean)
+
+    if (parts.length > 0) {
+      const badgeText = parts.join(' • ')
+      ctx.font =
+        '700 20px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif'
+      const pillW = ctx.measureText(badgeText).width + 44
+      const pillH = 40
+      const pillX = viewport.x + (viewport.w - pillW) / 2
+      const pillY = viewport.y + (968 / TEMPLATE_NATIVE_H) * viewport.h
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
+      roundRect(ctx, pillX, pillY, pillW, pillH, pillH / 2)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(232, 198, 120, 0.55)'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+
+      ctx.fillStyle = '#ffffff'
+      ctx.fillText(
+        badgeText,
+        viewport.x + viewport.w / 2,
+        pillY + pillH / 2 + 1
+      )
+    }
+  }
+
+  ctx.textBaseline = 'alphabetic'
 }
 
 export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

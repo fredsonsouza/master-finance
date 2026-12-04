@@ -23,20 +23,23 @@ import {
   RotateCcw,
   Share2,
   Trash2,
+  Trophy,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   type PodiumCardFormat,
   copyCanvasPngToClipboard,
   downloadCanvasPng,
   renderPodiumCard,
+  renderUnifiedPodiumCard,
   shareCanvasPng,
   slugifyFilename,
 } from './download-podium-png'
 
 const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024 // 8 MB in-memory only
+const UNIFIED_TAB_ID = '__unified__'
 
 interface WinnerCustomization {
   displayName: string
@@ -51,6 +54,7 @@ interface PodiumCardDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   podium: PodiumItem[]
+  initialMode: 'unified' | 'individual'
   initialSellerId: string | null
   unitName: string
   podiumMonth: string // YYYY-MM
@@ -66,10 +70,22 @@ function suggestShortName(fullName: string): string {
   return `${parts[0]} ${parts[parts.length - 1]}`
 }
 
+function getDefaultCustomization(item: PodiumItem): WinnerCustomization {
+  return {
+    displayName: suggestShortName(item.sellerName),
+    customPhotoUrl: null,
+    customPhotoName: null,
+    photoZoom: 1.0,
+    photoOffsetX: 0,
+    photoOffsetY: 0,
+  }
+}
+
 export function PodiumCardDialog({
   open,
   onOpenChange,
   podium,
+  initialMode,
   initialSellerId,
   unitName,
   podiumMonth,
@@ -77,11 +93,14 @@ export function PodiumCardDialog({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const customizationsRef = useRef<Record<string, WinnerCustomization>>({})
+  const uploadTargetSellerIdRef = useRef<string | null>(null)
 
-  const [activeSellerId, setActiveSellerId] = useState<string>('')
+  const [activeTab, setActiveTab] = useState<string>(UNIFIED_TAB_ID)
+  const [unifiedEditSellerId, setUnifiedEditSellerId] = useState<string>('')
   const [format, setFormat] = useState<PodiumCardFormat>('portrait')
   const [showMonthInSeal, setShowMonthInSeal] = useState(true)
   const [showMetricsSubtitle, setShowMetricsSubtitle] = useState(false)
+  const [showUnitAndMonthUnified, setShowUnitAndMonthUnified] = useState(true)
   const [customizations, setCustomizations] = useState<
     Record<string, WinnerCustomization>
   >({})
@@ -98,7 +117,6 @@ export function PodiumCardDialog({
     customizationsRef.current = customizations
   }, [customizations])
 
-  // Revoke any in-memory blob URLs when modal closes or unmounts
   useEffect(() => {
     if (!open) {
       for (const entry of Object.values(customizationsRef.current)) {
@@ -110,12 +128,20 @@ export function PodiumCardDialog({
       return
     }
 
-    const fallbackId = podium[0]?.sellerId ?? ''
-    setActiveSellerId(initialSellerId || fallbackId)
+    const firstId = podium[0]?.sellerId ?? ''
+    if (initialMode === 'unified') {
+      setActiveTab(UNIFIED_TAB_ID)
+      setUnifiedEditSellerId(firstId)
+    } else {
+      const targetId = initialSellerId || firstId
+      setActiveTab(targetId)
+      setUnifiedEditSellerId(targetId)
+    }
     setFormat('portrait')
     setShowMonthInSeal(true)
     setShowMetricsSubtitle(false)
-  }, [open, initialSellerId, podium])
+    setShowUnitAndMonthUnified(true)
+  }, [open, initialMode, initialSellerId, podium])
 
   useEffect(() => {
     return () => {
@@ -127,80 +153,127 @@ export function PodiumCardDialog({
     }
   }, [])
 
-  const activeWinner =
-    podium.find((item) => item.sellerId === activeSellerId) ?? podium[0] ?? null
+  const isUnifiedMode = activeTab === UNIFIED_TAB_ID
 
-  const currentCustomization: WinnerCustomization = activeWinner
-    ? (customizations[activeWinner.sellerId] ?? {
-        displayName: suggestShortName(activeWinner.sellerName),
-        customPhotoUrl: null,
-        customPhotoName: null,
-        photoZoom: 1.0,
-        photoOffsetX: 0,
-        photoOffsetY: 0,
-      })
-    : {
-        displayName: '',
-        customPhotoUrl: null,
-        customPhotoName: null,
-        photoZoom: 1.0,
-        photoOffsetX: 0,
-        photoOffsetY: 0,
-      }
+  const editingWinner = useMemo(() => {
+    const targetId = isUnifiedMode ? unifiedEditSellerId : activeTab
+    return (
+      podium.find((item) => item.sellerId === targetId) ?? podium[0] ?? null
+    )
+  }, [isUnifiedMode, unifiedEditSellerId, activeTab, podium])
 
-  function updateCurrentCustomization(patch: Partial<WinnerCustomization>) {
-    if (!activeWinner) return
-    const sellerId = activeWinner.sellerId
+  function getCustomizationFor(item: PodiumItem): WinnerCustomization {
+    return customizations[item.sellerId] ?? getDefaultCustomization(item)
+  }
+
+  function updateCustomizationFor(
+    item: PodiumItem,
+    patch: Partial<WinnerCustomization>
+  ) {
     setCustomizations((prev) => {
-      const base = prev[sellerId] ?? {
-        displayName: suggestShortName(activeWinner.sellerName),
-        customPhotoUrl: null,
-        customPhotoName: null,
-        photoZoom: 1.0,
-        photoOffsetX: 0,
-        photoOffsetY: 0,
-      }
+      const base = prev[item.sellerId] ?? getDefaultCustomization(item)
       return {
         ...prev,
-        [sellerId]: { ...base, ...patch },
+        [item.sellerId]: { ...base, ...patch },
       }
     })
   }
 
-  const registeredPhotoUrl = activeWinner?.sellerAvatarUrl ?? null
-  const effectivePhotoUrl =
-    currentCustomization.customPhotoUrl ?? registeredPhotoUrl
-  const isBlockedByMissingPhoto = !activeWinner || !effectivePhotoUrl
+  const unifiedSlots = useMemo(() => {
+    return podium
+      .filter(
+        (item): item is PodiumItem & { position: 1 | 2 | 3 } =>
+          item.position === 1 || item.position === 2 || item.position === 3
+      )
+      .map((item) => {
+        const cust =
+          customizations[item.sellerId] ?? getDefaultCustomization(item)
+        const effectivePhoto =
+          cust.customPhotoUrl ?? item.sellerAvatarUrl ?? null
+        return {
+          item,
+          position: item.position,
+          displayName: cust.displayName,
+          photoSrc: effectivePhoto,
+          photoZoom: cust.photoZoom,
+          photoOffsetX: cust.photoOffsetX,
+          photoOffsetY: cust.photoOffsetY,
+        }
+      })
+  }, [podium, customizations])
+
+  const missingPhotoWinners = useMemo(
+    () =>
+      unifiedSlots.filter((slot) => !slot.photoSrc).map((slot) => slot.item),
+    [unifiedSlots]
+  )
+
+  const currentCustomization = editingWinner
+    ? getCustomizationFor(editingWinner)
+    : null
+  const currentRegisteredPhoto = editingWinner?.sellerAvatarUrl ?? null
+  const currentEffectivePhoto =
+    currentCustomization?.customPhotoUrl ?? currentRegisteredPhoto
+
+  const isBlockedByMissingPhoto = isUnifiedMode
+    ? unifiedSlots.length === 0 || missingPhotoWinners.length > 0
+    : !editingWinner || !currentEffectivePhoto
 
   // Live Canvas preview
   useEffect(() => {
-    if (!open || !activeWinner || !effectivePhotoUrl) return
+    if (!open || isBlockedByMissingPhoto) return
     const canvas = canvasRef.current
     if (!canvas) return
 
     let cancelled = false
 
     async function draw() {
-      if (!canvas || !activeWinner || !effectivePhotoUrl) return
-      await renderPodiumCard(
-        canvas,
-        {
-          position: activeWinner.position,
-          displayName: currentCustomization.displayName,
-          unitName: activeWinner.unitName || unitName || null,
-          podiumMonth,
-          satisfactionRate: activeWinner.satisfactionRate,
-          totalEvaluations: activeWinner.totalEvaluations,
-          photoSrc: effectivePhotoUrl,
-          photoZoom: currentCustomization.photoZoom,
-          photoOffsetX: currentCustomization.photoOffsetX,
-          photoOffsetY: currentCustomization.photoOffsetY,
-          showMonthInSeal,
-          showMetricsSubtitle,
-          format,
-        },
-        { isCancelled: () => cancelled }
-      )
+      if (!canvas) return
+      const signal = { isCancelled: () => cancelled }
+
+      if (isUnifiedMode) {
+        await renderUnifiedPodiumCard(
+          canvas,
+          {
+            slots: unifiedSlots.map((slot) => ({
+              position: slot.position,
+              displayName: slot.displayName,
+              photoSrc: slot.photoSrc,
+              photoZoom: slot.photoZoom,
+              photoOffsetX: slot.photoOffsetX,
+              photoOffsetY: slot.photoOffsetY,
+            })),
+            unitName: unitName || null,
+            podiumMonth,
+            showUnitAndMonth: showUnitAndMonthUnified,
+            format,
+          },
+          signal
+        )
+      } else {
+        if (!editingWinner || !currentEffectivePhoto || !currentCustomization) {
+          return
+        }
+        await renderPodiumCard(
+          canvas,
+          {
+            position: editingWinner.position,
+            displayName: currentCustomization.displayName,
+            unitName: editingWinner.unitName || unitName || null,
+            podiumMonth,
+            satisfactionRate: editingWinner.satisfactionRate,
+            totalEvaluations: editingWinner.totalEvaluations,
+            photoSrc: currentEffectivePhoto,
+            photoZoom: currentCustomization.photoZoom,
+            photoOffsetX: currentCustomization.photoOffsetX,
+            photoOffsetY: currentCustomization.photoOffsetY,
+            showMonthInSeal,
+            showMetricsSubtitle,
+            format,
+          },
+          signal
+        )
+      }
     }
 
     draw()
@@ -209,23 +282,34 @@ export function PodiumCardDialog({
     }
   }, [
     open,
-    activeWinner,
-    effectivePhotoUrl,
-    currentCustomization.displayName,
-    currentCustomization.photoZoom,
-    currentCustomization.photoOffsetX,
-    currentCustomization.photoOffsetY,
+    isBlockedByMissingPhoto,
+    isUnifiedMode,
+    unifiedSlots,
+    editingWinner,
+    currentEffectivePhoto,
+    currentCustomization,
     unitName,
     podiumMonth,
     showMonthInSeal,
     showMetricsSubtitle,
+    showUnitAndMonthUnified,
     format,
   ])
+
+  function triggerPhotoUploadFor(sellerId: string) {
+    uploadTargetSellerIdRef.current = sellerId
+    if (isUnifiedMode) {
+      setUnifiedEditSellerId(sellerId)
+    }
+    fileInputRef.current?.click()
+  }
 
   function handleCustomPhotoSelect(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file || !activeWinner) return
+    const targetId = uploadTargetSellerIdRef.current ?? editingWinner?.sellerId
+    const targetItem = podium.find((p) => p.sellerId === targetId)
+    if (!file || !targetItem) return
 
     if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
       toast.error('Formato inválido. Envie uma imagem JPG, PNG ou WEBP.')
@@ -237,12 +321,13 @@ export function PodiumCardDialog({
       return
     }
 
-    if (currentCustomization.customPhotoUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(currentCustomization.customPhotoUrl)
+    const existing = getCustomizationFor(targetItem)
+    if (existing.customPhotoUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(existing.customPhotoUrl)
     }
 
     const objectUrl = URL.createObjectURL(file)
-    updateCurrentCustomization({
+    updateCustomizationFor(targetItem, {
       customPhotoUrl: objectUrl,
       customPhotoName: file.name,
       photoZoom: 1.0,
@@ -251,11 +336,12 @@ export function PodiumCardDialog({
     })
   }
 
-  function handleRemoveCustomPhoto() {
-    if (currentCustomization.customPhotoUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(currentCustomization.customPhotoUrl)
+  function handleRemoveCustomPhoto(item: PodiumItem) {
+    const existing = getCustomizationFor(item)
+    if (existing.customPhotoUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(existing.customPhotoUrl)
     }
-    updateCurrentCustomization({
+    updateCustomizationFor(item, {
       customPhotoUrl: null,
       customPhotoName: null,
       photoZoom: 1.0,
@@ -266,9 +352,14 @@ export function PodiumCardDialog({
 
   function getExportFilename() {
     const dims = format === 'story' ? '1080x1920' : '1080x1350'
-    const pos = activeWinner?.position ?? 1
+    if (isUnifiedMode) {
+      return `podio-top3-${slugifyFilename(unitName || 'unidade')}-${podiumMonth}-${dims}.png`
+    }
+    const pos = editingWinner?.position ?? 1
     const nameSlug = slugifyFilename(
-      currentCustomization.displayName || activeWinner?.sellerName || 'destaque'
+      currentCustomization?.displayName ||
+        editingWinner?.sellerName ||
+        'destaque'
     )
     return `destaque-${pos}o-lugar-${nameSlug}-${podiumMonth}-${dims}.png`
   }
@@ -280,7 +371,11 @@ export function PodiumCardDialog({
     setIsExporting(true)
     try {
       await downloadCanvasPng(canvas, getExportFilename())
-      toast.success('Card do pódio baixado com sucesso!')
+      toast.success(
+        isUnifiedMode
+          ? 'Card unificado do Top 3 baixado com sucesso!'
+          : 'Card do pódio baixado com sucesso!'
+      )
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Erro ao baixar imagem.'
@@ -313,11 +408,13 @@ export function PodiumCardDialog({
 
   async function handleShare() {
     const canvas = canvasRef.current
-    if (!canvas || isBlockedByMissingPhoto || !activeWinner) return
+    if (!canvas || isBlockedByMissingPhoto) return
 
     setIsExporting(true)
     try {
-      const title = `Destaque do Mês (${activeWinner.position}º Lugar) — ${currentCustomization.displayName || activeWinner.sellerName}`
+      const title = isUnifiedMode
+        ? `Destaque em Atendimento — Top 3 (${unitName})`
+        : `Destaque do Mês (${editingWinner?.position}º Lugar) — ${currentCustomization?.displayName || editingWinner?.sellerName}`
       const shared = await shareCanvasPng(canvas, getExportFilename(), title)
       if (!shared) {
         toast.info(
@@ -339,47 +436,71 @@ export function PodiumCardDialog({
         <DialogHeader className="px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
           <DialogTitle className="flex items-center gap-2 text-primary">
             <Crown className="h-5 w-5 text-amber-500" />
-            <span>Card Destaque do Mês — Pódio ({unitName})</span>
+            <span>Cards do Pódio — {unitName}</span>
           </DialogTitle>
           <DialogDescription>
-            Modelo oficial Masterclin. Selecione a posição no pódio, ajuste a
-            foto (em memória, sem alterar o cadastro) e exporte em alta
-            definição.
+            Modelos oficiais Masterclin. Gere o card unificado com as 3 posições
+            ou o card individual de cada destaque (fotos enviadas ficam apenas
+            em memória).
           </DialogDescription>
         </DialogHeader>
 
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleCustomPhotoSelect}
+          className="hidden"
+        />
+
         <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
-          {/* Podium Winner Tabs */}
-          {podium.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-surface-container/70">
-              {podium.map((item) => {
-                const isActive = item.sellerId === activeWinner?.sellerId
-                return (
-                  <button
-                    key={item.sellerId}
-                    type="button"
-                    onClick={() => setActiveSellerId(item.sellerId)}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
-                      isActive
-                        ? 'border-primary bg-primary/10 text-primary shadow-xs'
-                        : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
-                    }`}
-                  >
-                    {item.position === 1 ? (
-                      <Crown className="h-3.5 w-3.5 text-amber-500" />
-                    ) : item.position === 2 ? (
-                      <Medal className="h-3.5 w-3.5 text-slate-500" />
-                    ) : (
-                      <Award className="h-3.5 w-3.5 text-amber-700" />
-                    )}
-                    <span>
-                      {item.position}º {suggestShortName(item.sellerName)}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+          {/* Mode / Winner Tabs */}
+          <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-surface-container/70">
+            <button
+              type="button"
+              onClick={() => setActiveTab(UNIFIED_TAB_ID)}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                isUnifiedMode
+                  ? 'border-primary bg-primary text-white shadow-xs'
+                  : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>Pódio Unificado (Top 3)</span>
+            </button>
+
+            <div className="h-5 w-px bg-surface-container hidden sm:block mx-0.5" />
+
+            {podium.map((item) => {
+              const isActive = !isUnifiedMode && item.sellerId === activeTab
+              return (
+                <button
+                  key={item.sellerId}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.sellerId)
+                    setUnifiedEditSellerId(item.sellerId)
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                    isActive
+                      ? 'border-primary bg-primary/10 text-primary shadow-xs'
+                      : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
+                  }`}
+                >
+                  {item.position === 1 ? (
+                    <Crown className="h-3.5 w-3.5 text-amber-500" />
+                  ) : item.position === 2 ? (
+                    <Medal className="h-3.5 w-3.5 text-slate-500" />
+                  ) : (
+                    <Award className="h-3.5 w-3.5 text-amber-700" />
+                  )}
+                  <span>
+                    {item.position}º {suggestShortName(item.sellerName)}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Controls */}
@@ -415,45 +536,82 @@ export function PodiumCardDialog({
                 </div>
               </div>
 
-              {activeWinner && (
+              {/* In Unified mode, let user pick which of the 3 Polaroids they are editing */}
+              {isUnifiedMode && podium.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-on-surface-variant">
+                    Ajustar Polaroid no Pódio
+                  </Label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {podium.map((item) => {
+                      const slot = unifiedSlots.find(
+                        (s) => s.item.sellerId === item.sellerId
+                      )
+                      const isSelected =
+                        editingWinner?.sellerId === item.sellerId
+                      const hasPhoto = Boolean(slot?.photoSrc)
+
+                      return (
+                        <button
+                          key={item.sellerId}
+                          type="button"
+                          onClick={() => setUnifiedEditSellerId(item.sellerId)}
+                          className={`rounded-lg border px-2 py-2 text-left transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : !hasPhoto
+                                ? 'border-amber-300 bg-amber-50/70 text-amber-900'
+                                : 'border-surface-container bg-surface text-on-surface hover:bg-surface-container/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span>{item.position}º Lugar</span>
+                            {!hasPhoto && (
+                              <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] opacity-85 mt-0.5">
+                            {suggestShortName(item.sellerName)}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {editingWinner && currentCustomization && (
                 <>
-                  {/* Photo Section (In-memory custom upload -> fallback employee 3x4 -> blocked) */}
+                  {/* Photo Section */}
                   <div
                     className={`rounded-xl border p-3.5 space-y-3 ${
-                      isBlockedByMissingPhoto
+                      !currentEffectivePhoto
                         ? 'border-amber-300 bg-amber-50/70'
                         : 'border-surface-container bg-surface-container/25'
                     }`}
                   >
                     <div>
                       <p className="text-xs font-semibold text-on-surface">
-                        Foto do Destaque (em memória)
+                        Foto — {editingWinner.position}º Lugar (
+                        {suggestShortName(editingWinner.sellerName)})
                       </p>
                       <p className="text-[11px] text-on-surface-variant">
                         {currentCustomization.customPhotoUrl
                           ? `Usando foto enviada: ${currentCustomization.customPhotoName}`
-                          : registeredPhotoUrl
+                          : currentRegisteredPhoto
                             ? 'Usando foto do cadastro como padrão.'
                             : 'Sem foto no cadastro — envie uma foto para liberar o card.'}
                       </p>
                     </div>
 
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleCustomPhotoSelect}
-                      className="hidden"
-                    />
-
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant={
-                          isBlockedByMissingPhoto ? 'default' : 'outline'
-                        }
+                        variant={!currentEffectivePhoto ? 'default' : 'outline'}
                         size="sm"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() =>
+                          triggerPhotoUploadFor(editingWinner.sellerId)
+                        }
                         className="gap-1.5 text-xs"
                       >
                         <ImagePlus className="h-3.5 w-3.5" />
@@ -469,10 +627,10 @@ export function PodiumCardDialog({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={handleRemoveCustomPhoto}
+                          onClick={() => handleRemoveCustomPhoto(editingWinner)}
                           className="gap-1.5 text-xs text-on-surface-variant"
                         >
-                          {registeredPhotoUrl ? (
+                          {currentRegisteredPhoto ? (
                             <>
                               <RotateCcw className="h-3.5 w-3.5" />
                               <span>Usar foto da ficha</span>
@@ -487,7 +645,7 @@ export function PodiumCardDialog({
                       )}
                     </div>
 
-                    {effectivePhotoUrl && (
+                    {currentEffectivePhoto && (
                       <div className="space-y-2.5 pt-2 border-t border-surface-container/60">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
@@ -504,7 +662,7 @@ export function PodiumCardDialog({
                             step={0.05}
                             value={currentCustomization.photoZoom}
                             onChange={(e) =>
-                              updateCurrentCustomization({
+                              updateCustomizationFor(editingWinner, {
                                 photoZoom: Number(e.target.value),
                               })
                             }
@@ -529,7 +687,7 @@ export function PodiumCardDialog({
                               step={5}
                               value={currentCustomization.photoOffsetX}
                               onChange={(e) =>
-                                updateCurrentCustomization({
+                                updateCustomizationFor(editingWinner, {
                                   photoOffsetX: Number(e.target.value),
                                 })
                               }
@@ -553,7 +711,7 @@ export function PodiumCardDialog({
                               step={5}
                               value={currentCustomization.photoOffsetY}
                               onChange={(e) =>
-                                updateCurrentCustomization({
+                                updateCustomizationFor(editingWinner, {
                                   photoOffsetY: Number(e.target.value),
                                 })
                               }
@@ -572,25 +730,27 @@ export function PodiumCardDialog({
                         htmlFor="podium-display-name"
                         className="text-xs font-semibold text-on-surface-variant"
                       >
-                        Nome na Faixa
+                        {isUnifiedMode
+                          ? `Nome (${editingWinner.position}º Lugar)`
+                          : 'Nome na Faixa'}
                       </Label>
-                      {activeWinner.sellerName.trim().split(/\s+/).length >
+                      {editingWinner.sellerName.trim().split(/\s+/).length >
                         2 && (
                         <button
                           type="button"
                           onClick={() =>
-                            updateCurrentCustomization({
+                            updateCustomizationFor(editingWinner, {
                               displayName:
                                 currentCustomization.displayName ===
-                                activeWinner.sellerName
-                                  ? suggestShortName(activeWinner.sellerName)
-                                  : activeWinner.sellerName,
+                                editingWinner.sellerName
+                                  ? suggestShortName(editingWinner.sellerName)
+                                  : editingWinner.sellerName,
                             })
                           }
                           className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
                         >
                           {currentCustomization.displayName ===
-                          activeWinner.sellerName
+                          editingWinner.sellerName
                             ? 'Abreviar nome'
                             : 'Usar nome completo'}
                         </button>
@@ -600,7 +760,7 @@ export function PodiumCardDialog({
                       id="podium-display-name"
                       value={currentCustomization.displayName}
                       onChange={(e) =>
-                        updateCurrentCustomization({
+                        updateCustomizationFor(editingWinner, {
                           displayName: e.target.value,
                         })
                       }
@@ -608,33 +768,51 @@ export function PodiumCardDialog({
                     />
                   </div>
 
-                  {/* Optional Toggles */}
-                  <div className="space-y-2 pt-1">
-                    <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showMonthInSeal}
-                        onChange={(e) => setShowMonthInSeal(e.target.checked)}
-                        className="rounded border-surface-container accent-primary"
-                      />
-                      <span>Exibir mês/ano no selo dourado</span>
-                    </label>
+                  {/* Mode-specific Toggles */}
+                  {isUnifiedMode ? (
+                    <div className="space-y-2 pt-1">
+                      <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showUnitAndMonthUnified}
+                          onChange={(e) =>
+                            setShowUnitAndMonthUnified(e.target.checked)
+                          }
+                          className="rounded border-surface-container accent-primary"
+                        />
+                        <span>
+                          Exibir unidade e mês/ano no rodapé do card unificado
+                        </span>
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 pt-1">
+                      <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showMonthInSeal}
+                          onChange={(e) => setShowMonthInSeal(e.target.checked)}
+                          className="rounded border-surface-container accent-primary"
+                        />
+                        <span>Exibir mês/ano no selo dourado</span>
+                      </label>
 
-                    <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showMetricsSubtitle}
-                        onChange={(e) =>
-                          setShowMetricsSubtitle(e.target.checked)
-                        }
-                        className="rounded border-surface-container accent-primary"
-                      />
-                      <span>
-                        Exibir unidade e satisfação abaixo do nome (
-                        {activeWinner.satisfactionRate}%)
-                      </span>
-                    </label>
-                  </div>
+                      <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showMetricsSubtitle}
+                          onChange={(e) =>
+                            setShowMetricsSubtitle(e.target.checked)
+                          }
+                          className="rounded border-surface-container accent-primary"
+                        />
+                        <span>
+                          Exibir unidade e satisfação abaixo do nome (
+                          {editingWinner.satisfactionRate}%)
+                        </span>
+                      </label>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -642,27 +820,65 @@ export function PodiumCardDialog({
             {/* Right Column: Live Preview */}
             <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-xl border border-surface-container bg-surface-container/35 p-4 min-h-[420px]">
               {isBlockedByMissingPhoto ? (
-                <div className="flex flex-col items-center justify-center text-center max-w-sm py-12 space-y-3">
+                <div className="flex flex-col items-center justify-center text-center max-w-md py-10 space-y-3">
                   <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
                     <AlertTriangle className="h-7 w-7" />
                   </div>
                   <h3 className="text-base font-bold text-on-surface">
-                    Foto necessária para gerar o card
+                    {isUnifiedMode
+                      ? 'Envie as fotos faltantes do pódio'
+                      : 'Foto necessária para gerar o card'}
                   </h3>
-                  <p className="text-xs text-on-surface-variant leading-relaxed">
-                    <strong>{activeWinner?.sellerName}</strong> não possui foto
-                    cadastrada na ficha. Envie uma foto comemorativa para
-                    visualizar e exportar a arte — ela fica apenas em memória e
-                    não altera o cadastro oficial.
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="gap-2 mt-1"
-                  >
-                    <ImagePlus className="h-4 w-4" />
-                    <span>Selecionar Foto Agora</span>
-                  </Button>
+
+                  {isUnifiedMode ? (
+                    <>
+                      <p className="text-xs text-on-surface-variant leading-relaxed">
+                        Para gerar o <strong>Card Unificado (Top 3)</strong>,
+                        todos os destaques precisam ter foto (da ficha ou
+                        enviada em memória). Faltam fotos para:
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        {missingPhotoWinners.map((winner) => (
+                          <Button
+                            key={winner.sellerId}
+                            type="button"
+                            size="sm"
+                            onClick={() =>
+                              triggerPhotoUploadFor(winner.sellerId)
+                            }
+                            className="gap-1.5 text-xs"
+                          >
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>
+                              Enviar foto — {winner.position}º{' '}
+                              {suggestShortName(winner.sellerName)}
+                            </span>
+                          </Button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-on-surface-variant leading-relaxed">
+                        <strong>{editingWinner?.sellerName}</strong> não possui
+                        foto cadastrada na ficha. Envie uma foto comemorativa
+                        para visualizar e exportar a arte — ela fica apenas em
+                        memória e não altera o cadastro oficial.
+                      </p>
+                      {editingWinner && (
+                        <Button
+                          type="button"
+                          onClick={() =>
+                            triggerPhotoUploadFor(editingWinner.sellerId)
+                          }
+                          className="gap-2 mt-1"
+                        >
+                          <ImagePlus className="h-4 w-4" />
+                          <span>Selecionar Foto Agora</span>
+                        </Button>
+                      )}
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="w-full flex flex-col items-center gap-2">

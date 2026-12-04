@@ -140,6 +140,9 @@ export function EvaluationsContent({
 
   // Podium Card Studio modal state
   const [podiumCardOpen, setPodiumCardOpen] = useState(false)
+  const [podiumCardMode, setPodiumCardMode] = useState<
+    'unified' | 'individual'
+  >('unified')
   const [podiumCardSellerId, setPodiumCardSellerId] = useState<string | null>(
     null
   )
@@ -352,13 +355,19 @@ export function EvaluationsContent({
     }
   }
 
-  // Open Podium Card Studio modal (official Masterclin PNG cards for 1st/2nd/3rd)
+  // Open Podium Card Studio modal (unified Top 3 or individual 1st/2nd/3rd)
   function handleOpenPodiumCardDialog(sellerId?: string) {
     if (!selectedPodiumUnitId || podium.length === 0) {
       toast.error('Selecione uma unidade com pódio gerado para gerar o card.')
       return
     }
-    setPodiumCardSellerId(sellerId ?? podium[0]?.sellerId ?? null)
+    if (sellerId) {
+      setPodiumCardMode('individual')
+      setPodiumCardSellerId(sellerId)
+    } else {
+      setPodiumCardMode(podium.length > 1 ? 'unified' : 'individual')
+      setPodiumCardSellerId(podium[0]?.sellerId ?? null)
+    }
     setPodiumCardOpen(true)
   }
 
@@ -1136,6 +1145,7 @@ export function EvaluationsContent({
         open={podiumCardOpen}
         onOpenChange={setPodiumCardOpen}
         podium={podium}
+        initialMode={podiumCardMode}
         initialSellerId={podiumCardSellerId}
         unitName={selectedUnitObj?.name || 'Unidade Selecionada'}
         podiumMonth={selectedPodiumMonth}
