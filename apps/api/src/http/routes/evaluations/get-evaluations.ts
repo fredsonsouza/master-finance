@@ -286,6 +286,11 @@ async function calculatePodium(
       id: true,
       name: true,
       avatarUrl: true,
+      employee: {
+        select: {
+          photoUrl: true,
+        },
+      },
       unit: {
         select: {
           id: true,
@@ -322,7 +327,7 @@ async function calculatePodium(
       stat = {
         sellerId: info.id,
         sellerName: info.name,
-        sellerAvatarUrl: info.avatarUrl,
+        sellerAvatarUrl: info.employee?.photoUrl || info.avatarUrl || null,
         unitId: info.unit?.id || null,
         unitName: info.unit?.name || null,
         totalEvaluations: 0,

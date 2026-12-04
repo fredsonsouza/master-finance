@@ -54,7 +54,7 @@ import {
 } from './actions'
 import { downloadEvaluationsPdf } from './download-evaluations-pdf'
 import { downloadPodiumPdf } from './download-podium-pdf'
-import { downloadPodiumPng } from './download-podium-png'
+import { PodiumCardDialog } from './podium-card-dialog'
 import { QrCodeCard } from './qr-code-card'
 
 interface Props {
@@ -137,7 +137,12 @@ export function EvaluationsContent({
   const [isFetchingPodium, setIsFetchingPodium] = useState(false)
   const [isExportingPdf, setIsExportingPdf] = useState(false)
   const [isExportingPodiumPdf, setIsExportingPodiumPdf] = useState(false)
-  const [isExportingPodiumPng, setIsExportingPodiumPng] = useState(false)
+
+  // Podium Card Studio modal state
+  const [podiumCardOpen, setPodiumCardOpen] = useState(false)
+  const [podiumCardSellerId, setPodiumCardSellerId] = useState<string | null>(
+    null
+  )
 
   // Edit / Delete modal states
   const [editingEvaluation, setEditingEvaluation] =
@@ -347,29 +352,14 @@ export function EvaluationsContent({
     }
   }
 
-  // Export Podium in PNG (for WhatsApp Status / Instagram Stories)
-  async function handleExportPodiumPng() {
+  // Open Podium Card Studio modal (official Masterclin PNG cards for 1st/2nd/3rd)
+  function handleOpenPodiumCardDialog(sellerId?: string) {
     if (!selectedPodiumUnitId || podium.length === 0) {
-      toast.error('Selecione uma unidade com pódio gerado para exportar.')
+      toast.error('Selecione uma unidade com pódio gerado para gerar o card.')
       return
     }
-
-    setIsExportingPodiumPng(true)
-    try {
-      const activeUnit = units.find((u) => u.id === selectedPodiumUnitId)
-      await downloadPodiumPng({
-        podium,
-        unitName: activeUnit ? activeUnit.name : 'Unidade Selecionada',
-        podiumMonth: selectedPodiumMonth,
-      })
-      toast.success(
-        'Card do Pódio (PNG) gerado com sucesso para Stories e WhatsApp!'
-      )
-    } catch (err) {
-      toast.error('Erro ao gerar card do pódio em PNG.')
-    } finally {
-      setIsExportingPodiumPng(false)
-    }
+    setPodiumCardSellerId(sellerId ?? podium[0]?.sellerId ?? null)
+    setPodiumCardOpen(true)
   }
 
   function openEditModal(ev: EvaluationItem) {
@@ -477,25 +467,17 @@ export function EvaluationsContent({
                   </select>
                 </div>
 
-                {/* Export Podium PNG (Stories / Status) Button */}
+                {/* Open Podium Card Studio (PNG) Button */}
                 <Button
-                  onClick={handleExportPodiumPng}
-                  disabled={
-                    isExportingPodiumPng ||
-                    !selectedPodiumUnitId ||
-                    podium.length === 0
-                  }
+                  onClick={() => handleOpenPodiumCardDialog()}
+                  disabled={!selectedPodiumUnitId || podium.length === 0}
                   variant="default"
                   size="sm"
                   className="h-9 gap-1.5 text-xs cursor-pointer shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white"
-                  title="Baixar Card em PNG (Stories e WhatsApp)"
+                  title="Abrir estúdio para gerar os cards do pódio (PNG)"
                 >
-                  {isExportingPodiumPng ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ImageIcon className="h-4 w-4" />
-                  )}
-                  Baixar Card (PNG)
+                  <ImageIcon className="h-4 w-4" />
+                  Gerar Cards (PNG)
                 </Button>
 
                 {/* Export Podium PDF Button */}
@@ -632,9 +614,9 @@ export function EvaluationsContent({
                         </div>
                       </div>
 
-                      {/* Metrics Pill */}
-                      <div className="flex items-center gap-4 sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-outline/20">
-                        <div className="text-right">
+                      {/* Metrics Pill + Individual Card Button */}
+                      <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 pt-2 sm:pt-0 border-outline/20">
+                        <div className="text-left sm:text-right">
                           <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                             {item.satisfactionRate}% de Satisfação
                           </div>
@@ -643,6 +625,20 @@ export function EvaluationsContent({
                             {item.excellentCount} ótimas, {item.goodCount} boas)
                           </div>
                         </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            handleOpenPodiumCardDialog(item.sellerId)
+                          }
+                          className="h-8 gap-1.5 text-xs shrink-0 cursor-pointer"
+                          title={`Gerar card oficial de ${item.position}º lugar para ${item.sellerName}`}
+                        >
+                          <ImageIcon className="h-3.5 w-3.5 text-primary" />
+                          <span>Card</span>
+                        </Button>
                       </div>
                     </div>
                   )
@@ -1134,6 +1130,16 @@ export function EvaluationsContent({
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Podium Card Studio Modal */}
+      <PodiumCardDialog
+        open={podiumCardOpen}
+        onOpenChange={setPodiumCardOpen}
+        podium={podium}
+        initialSellerId={podiumCardSellerId}
+        unitName={selectedUnitObj?.name || 'Unidade Selecionada'}
+        podiumMonth={selectedPodiumMonth}
+      />
     </div>
   )
 }

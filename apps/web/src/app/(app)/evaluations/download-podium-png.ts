@@ -1,337 +1,431 @@
-import type { PodiumItem } from '@/http/get-evaluations'
-import dayjs from 'dayjs'
-import 'dayjs/locale/pt-br'
+export type PodiumCardFormat = 'portrait' | 'story'
 
-dayjs.locale('pt-br')
-
-interface ExportPodiumPngParams {
-  podium: PodiumItem[]
-  unitName: string
+export interface PodiumCardRenderOptions {
+  position: number // 1, 2, 3
+  displayName: string
+  unitName: string | null
   podiumMonth: string // YYYY-MM
+  satisfactionRate: number
+  totalEvaluations: number
+  photoSrc: string
+  photoZoom: number // 1.0 to 2.0
+  photoOffsetX: number // -100 to 100 (%)
+  photoOffsetY: number // -100 to 100 (%)
+  showMonthInSeal: boolean
+  showMetricsSubtitle: boolean
+  format: PodiumCardFormat
 }
 
-export async function downloadPodiumPng({
-  podium,
-  unitName,
-  podiumMonth,
-}: ExportPodiumPngParams) {
-  // Format month name (e.g., "Agosto de 2026")
-  const formattedMonth = dayjs(podiumMonth).format('MMMM [de] YYYY')
-  const capitalizedMonth =
-    formattedMonth.charAt(0).toUpperCase() + formattedMonth.slice(1)
+const TEMPLATE_SRC = '/images/podium-card-template.png'
+const TEMPLATE_NATIVE_W = 819
+const TEMPLATE_NATIVE_H = 1024
 
-  const logo = new Image()
-  logo.crossOrigin = 'anonymous'
-  logo.src = '/images/masterclin-logo.png'
+const MONTH_SHORT_PT = [
+  'JAN',
+  'FEV',
+  'MAR',
+  'ABR',
+  'MAI',
+  'JUN',
+  'JUL',
+  'AGO',
+  'SET',
+  'OUT',
+  'NOV',
+  'DEZ',
+] as const
 
-  const bonusMap: Record<number, string> = {
-    1: 'R$ 400,00',
-    2: 'R$ 300,00',
-    3: 'R$ 200,00',
+// Exact normalized coordinates measured from the official template (819 x 1024)
+const TEMPLATE_METRICS = {
+  // Center rounded photo window
+  photoX: 171 / TEMPLATE_NATIVE_W,
+  photoY: 223 / TEMPLATE_NATIVE_H,
+  photoW: 476 / TEMPLATE_NATIVE_W,
+  photoH: 384 / TEMPLATE_NATIVE_H,
+  photoRadius: 10 / TEMPLATE_NATIVE_W,
+
+  // Bottom-left white pill for Winner Name (right side overlaps gold medal at x~508)
+  namePillLeftX: 96 / TEMPLATE_NATIVE_W,
+  namePillRightX: 492 / TEMPLATE_NATIVE_W,
+  namePillTopY: 756 / TEMPLATE_NATIVE_H,
+  namePillBottomY: 837 / TEMPLATE_NATIVE_H,
+
+  // Bottom-right golden rosette medallion center & inner gold disc radius
+  medalCenterX: 631.5 / TEMPLATE_NATIVE_W,
+  medalCenterY: 753 / TEMPLATE_NATIVE_H,
+  medalInnerRadius: 94 / TEMPLATE_NATIVE_W,
+} as const
+
+const imageCache = new Map<string, Promise<HTMLImageElement | null>>()
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return Promise.resolve(null)
+
+  const isStaticAsset = src.startsWith('/')
+  if (isStaticAsset && imageCache.has(src)) {
+    return imageCache.get(src)!
   }
 
-  const medalMap: Record<number, string> = {
-    1: '🥇',
-    2: '🥈',
-    3: '🥉',
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    if (!src.startsWith('data:') && !src.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous'
+    }
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+
+  if (isStaticAsset) {
+    imageCache.set(src, promise)
   }
 
-  function roundRect(
-    c: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number
-  ) {
-    c.beginPath()
-    c.moveTo(x + r, y)
-    c.arcTo(x + w, y, x + w, y + h, r)
-    c.arcTo(x + w, y + h, x, y + h, r)
-    c.arcTo(x, y + h, x, y, r)
-    c.arcTo(x, y, x + w, y, r)
-    c.closePath()
-  }
+  return promise
+}
 
-  function getVisibleBounds(img: HTMLImageElement) {
-    const tempCanvas = document.createElement('canvas')
-    tempCanvas.width = img.naturalWidth || img.width
-    tempCanvas.height = img.naturalHeight || img.height
-    const tCtx = tempCanvas.getContext('2d', { willReadFrequently: true })
-    if (!tCtx) {
-      return {
-        sx: 0,
-        sy: 0,
-        sw: tempCanvas.width,
-        sh: tempCanvas.height,
-      }
-    }
-    tCtx.drawImage(img, 0, 0)
-    try {
-      const {
-        data,
-        width: w,
-        height: h,
-      } = tCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height)
-      let minX = w
-      let minY = h
-      let maxX = 0
-      let maxY = 0
-      let hasPixels = false
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
 
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const alpha = data[(y * w + x) * 4 + 3]
-          if (alpha > 15) {
-            hasPixels = true
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-          }
-        }
-      }
+interface TemplateViewport {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
-      if (hasPixels && maxX >= minX && maxY >= minY) {
-        return {
-          sx: minX,
-          sy: minY,
-          sw: maxX - minX + 1,
-          sh: maxY - minY + 1,
-        }
-      }
-    } catch {
-      // Fallback in case getImageData fails
-    }
+function drawTemplateBase(
+  ctx: CanvasRenderingContext2D,
+  template: HTMLImageElement | null,
+  canvasWidth: number,
+  canvasHeight: number
+): TemplateViewport {
+  const baseW = canvasWidth
+  const baseH = Math.round(
+    canvasWidth * (TEMPLATE_NATIVE_H / TEMPLATE_NATIVE_W)
+  ) // 1080 -> 1350
+  const offsetY = Math.round((canvasHeight - baseH) / 2)
 
-    return {
-      sx: 0,
-      sy: 0,
-      sw: tempCanvas.width,
-      sh: tempCanvas.height,
+  // Deep Masterclin blue background matching the template edges (for 9:16 story extensions)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight)
+  bgGrad.addColorStop(0, '#013a86')
+  bgGrad.addColorStop(0.5, '#014396')
+  bgGrad.addColorStop(1, '#013378')
+  ctx.fillStyle = bgGrad
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight)
+
+  if (template?.complete && template.naturalHeight > 0) {
+    ctx.drawImage(template, 0, offsetY, baseW, baseH)
+
+    if (offsetY > 0) {
+      const fadeH = 72
+      const topFade = ctx.createLinearGradient(0, offsetY, 0, offsetY + fadeH)
+      topFade.addColorStop(0, '#013d8c')
+      topFade.addColorStop(1, 'rgba(1, 61, 140, 0)')
+      ctx.fillStyle = topFade
+      ctx.fillRect(0, offsetY, baseW, fadeH)
+
+      const botY = offsetY + baseH
+      const botFade = ctx.createLinearGradient(0, botY - fadeH, 0, botY)
+      botFade.addColorStop(0, 'rgba(1, 53, 124, 0)')
+      botFade.addColorStop(1, '#01357c')
+      ctx.fillStyle = botFade
+      ctx.fillRect(0, botY - fadeH, baseW, fadeH)
     }
   }
 
-  const drawAndExport = () => {
-    const width = 1080
-    const cardHeight = 440
-    const cardGap = 32
-    const headerHeight = 340
-    const bottomPadding = 60
-    const count = Math.max(1, podium.length)
-    const height =
-      headerHeight + count * cardHeight + (count - 1) * cardGap + bottomPadding
+  return { x: 0, y: offsetY, w: baseW, h: baseH }
+}
 
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
+function drawRoundedCoverPhoto(
+  ctx: CanvasRenderingContext2D,
+  photo: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  zoom: number,
+  offsetXPercent: number,
+  offsetYPercent: number
+) {
+  ctx.save()
+  roundRect(ctx, x, y, w, h, radius)
+  ctx.clip()
 
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+  const natW = photo.naturalWidth || photo.width
+  const natH = photo.naturalHeight || photo.height
 
-    // 1. Background (Fundo cinza claro / azulado)
-    ctx.fillStyle = '#f0f4f8'
-    ctx.fillRect(0, 0, width, height)
+  const baseScale = Math.max(w / natW, h / natH)
+  const scale = baseScale * Math.max(1, Math.min(2, zoom))
+  const drawW = natW * scale
+  const drawH = natH * scale
 
-    // 2. Logo Centralizada no Topo (Tamanho Ampliado e Proporcional)
-    if (logo.complete && logo.naturalHeight > 0) {
-      const { sx, sy, sw, sh } = getVisibleBounds(logo)
-      const maxLogoW = 540
-      const maxLogoH = 140
-      let logoW = maxLogoW
-      let logoH = (sh / sw) * logoW
-      if (logoH > maxLogoH) {
-        logoH = maxLogoH
-        logoW = (sw / sh) * logoH
-      }
-      const logoX = (width - logoW) / 2
-      const logoY = 32
-      ctx.drawImage(logo, sx, sy, sw, sh, logoX, logoY, logoW, logoH)
-    }
+  const maxShiftX = Math.max(0, (drawW - w) / 2)
+  const maxShiftY = Math.max(0, (drawH - h) / 2)
+  const clampedX = Math.max(-100, Math.min(100, offsetXPercent))
+  const clampedY = Math.max(-100, Math.min(100, offsetYPercent))
 
-    // 3. Título Principal
-    ctx.textAlign = 'center'
-    ctx.fillStyle = '#0056b3'
-    ctx.font = '800 34px "Inter", system-ui, -apple-system, sans-serif'
-    ctx.fillText('DESTAQUES DO ATENDIMENTO', width / 2, 208)
+  const drawX = x + (w - drawW) / 2 + (clampedX / 100) * maxShiftX
+  const drawY = y + (h - drawH) / 2 + (clampedY / 100) * maxShiftY
 
-    // 4. Subtitle Badge (Pill)
-    const subtitleText = `UNIDADE ${unitName.toUpperCase()} • ${capitalizedMonth.toUpperCase()}`
-    ctx.font = '600 16px "Inter", system-ui, -apple-system, sans-serif'
-    const pillPaddingX = 22
-    const pillWidth = ctx.measureText(subtitleText).width + pillPaddingX * 2
-    const pillHeight = 38
-    const pillX = (width - pillWidth) / 2
-    const pillY = 236
+  ctx.drawImage(photo, drawX, drawY, drawW, drawH)
+  ctx.restore()
+}
 
-    ctx.fillStyle = '#e6f0fa'
-    roundRect(ctx, pillX, pillY, pillWidth, pillHeight, 19)
-    ctx.fill()
-    ctx.strokeStyle = '#b3d4f5'
-    ctx.lineWidth = 1.5
+function formatMonthYearShort(podiumMonth: string): string {
+  const [yearStr, monthStr] = podiumMonth.split('-')
+  const monthIdx = Number.parseInt(monthStr, 10) - 1
+  if (Number.isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11 || !yearStr) {
+    return ''
+  }
+  return `${MONTH_SHORT_PT[monthIdx]}/${yearStr}`
+}
+
+function drawGoldenMedalRank(
+  ctx: CanvasRenderingContext2D,
+  viewport: TemplateViewport,
+  position: number,
+  monthBadge: string | null
+) {
+  const cx = viewport.x + TEMPLATE_METRICS.medalCenterX * viewport.w
+  const cy = viewport.y + TEMPLATE_METRICS.medalCenterY * viewport.h
+  const innerR = TEMPLATE_METRICS.medalInnerRadius * viewport.w
+
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  const rankNum = `${position}º`
+  const hasMonth = Boolean(monthBadge)
+
+  // Subtle embossed highlight behind dark bronze text for realistic stamped gold look
+  const numY = hasMonth ? cy - innerR * 0.24 : cy - innerR * 0.14
+  const labelY = hasMonth ? cy + innerR * 0.26 : cy + innerR * 0.36
+  const monthY = cy + innerR * 0.57
+
+  // 1. Rank Number (1º / 2º / 3º)
+  ctx.font = `900 ${Math.round(innerR * 0.72)}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+  ctx.fillStyle = 'rgba(255, 248, 220, 0.65)'
+  ctx.fillText(rankNum, cx, numY + 2)
+  ctx.fillStyle = '#5c3a06'
+  ctx.fillText(rankNum, cx, numY)
+
+  // 2. "LUGAR"
+  ctx.font = `800 ${Math.round(innerR * 0.25)}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+  ctx.fillStyle = 'rgba(255, 248, 220, 0.55)'
+  ctx.fillText('LUGAR', cx, labelY + 1.5)
+  ctx.fillStyle = '#6b4509'
+  ctx.fillText('LUGAR', cx, labelY)
+
+  // 3. Optional Month/Year stamp (e.g. DEZ/2026)
+  if (monthBadge) {
+    // Thin decorative divider line
+    ctx.strokeStyle = 'rgba(107, 69, 9, 0.35)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(cx - innerR * 0.38, cy + innerR * 0.42)
+    ctx.lineTo(cx + innerR * 0.38, cy + innerR * 0.42)
     ctx.stroke()
 
-    ctx.fillStyle = '#0056b3'
-    ctx.fillText(subtitleText, width / 2, pillY + 24)
+    ctx.font = `800 ${Math.round(innerR * 0.165)}px "Inter", system-ui, -apple-system, sans-serif`
+    ctx.fillStyle = '#5c3a06'
+    ctx.fillText(monthBadge, cx, monthY)
+  }
 
-    // 5. Renderização dos Cards do Pódio
-    const cardWidth = 960
-    const cardX = (width - cardWidth) / 2
-    let currentY = headerHeight
+  ctx.restore()
+}
 
-    if (podium.length === 0) {
-      // Estado Vazio
-      ctx.fillStyle = '#ffffff'
-      roundRect(ctx, cardX, currentY, cardWidth, 200, 24)
-      ctx.fill()
-      ctx.strokeStyle = '#b3d4f5'
-      ctx.lineWidth = 2
-      ctx.stroke()
+export async function renderPodiumCard(
+  canvas: HTMLCanvasElement,
+  options: PodiumCardRenderOptions,
+  signal?: { isCancelled: () => boolean }
+): Promise<void> {
+  const isStory = options.format === 'story'
+  const width = 1080
+  const height = isStory ? 1920 : 1350
 
-      ctx.fillStyle = '#4a5568'
-      ctx.font = '600 22px "Inter", system-ui, -apple-system, sans-serif'
-      ctx.fillText(
-        'Nenhuma avaliação apurada para esta unidade no período.',
-        width / 2,
-        currentY + 110
-      )
-    } else {
-      podium.forEach((item) => {
-        const medal = medalMap[item.position] || '🏅'
-        const bonus = bonusMap[item.position] || 'R$ 0,00'
+  const [template, photo] = await Promise.all([
+    loadImage(TEMPLATE_SRC),
+    loadImage(options.photoSrc),
+  ])
 
-        // --- Card Container (Fundo Branco com Borda Azul e Border Radius) ---
-        ctx.save()
-        ctx.shadowColor = 'rgba(0, 86, 179, 0.12)'
-        ctx.shadowBlur = 25
-        ctx.shadowOffsetY = 10
-        ctx.fillStyle = '#ffffff'
-        roundRect(ctx, cardX, currentY, cardWidth, cardHeight, 28)
-        ctx.fill()
-        ctx.restore()
+  if (signal?.isCancelled()) return
 
-        ctx.strokeStyle = '#0056b3'
-        ctx.lineWidth = 3
-        roundRect(ctx, cardX, currentY, cardWidth, cardHeight, 28)
-        ctx.stroke()
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
 
-        // --- Topo do Card: Posição e Premiação ---
-        const innerPaddingX = 36
-        const topY = currentY + 48
+  // 1. Official Masterclin Podium Base Template
+  const viewport = drawTemplateBase(ctx, template, width, height)
 
-        // Rank Info (Esquerda)
-        ctx.textAlign = 'left'
-        ctx.fillStyle = '#0056b3'
-        ctx.font = '800 20px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText(
-          `${medal} ${item.position}º LUGAR — ATENDENTE DESTAQUE`,
-          cardX + innerPaddingX,
-          topY
-        )
+  // 2. Winner Photo inside Center Rounded Frame
+  const photoX = viewport.x + TEMPLATE_METRICS.photoX * viewport.w
+  const photoY = viewport.y + TEMPLATE_METRICS.photoY * viewport.h
+  const photoW = TEMPLATE_METRICS.photoW * viewport.w
+  const photoH = TEMPLATE_METRICS.photoH * viewport.h
+  const photoRadius = TEMPLATE_METRICS.photoRadius * viewport.w
 
-        // Premiação Badge (Direita)
-        const bonusText = `PREMIAÇÃO: ${bonus}`
-        ctx.font = '800 17px "Inter", system-ui, -apple-system, sans-serif'
-        const bPaddingX = 18
-        const bWidth = ctx.measureText(bonusText).width + bPaddingX * 2
-        const bHeight = 36
-        const bX = cardX + cardWidth - innerPaddingX - bWidth
-        const bY = currentY + 24
+  if (photo?.complete && photo.naturalHeight > 0) {
+    drawRoundedCoverPhoto(
+      ctx,
+      photo,
+      photoX,
+      photoY,
+      photoW,
+      photoH,
+      photoRadius,
+      options.photoZoom,
+      options.photoOffsetX,
+      options.photoOffsetY
+    )
+  }
 
-        ctx.save()
-        ctx.shadowColor = 'rgba(245, 158, 11, 0.25)'
-        ctx.shadowBlur = 8
-        ctx.shadowOffsetY = 4
-        ctx.fillStyle = '#f59e0b'
-        roundRect(ctx, bX, bY, bWidth, bHeight, 18)
-        ctx.fill()
-        ctx.restore()
+  // 3. Winner Name inside Bottom-Left White Pill
+  const pillLeft = viewport.x + TEMPLATE_METRICS.namePillLeftX * viewport.w
+  const pillRight = viewport.x + TEMPLATE_METRICS.namePillRightX * viewport.w
+  const pillTop = viewport.y + TEMPLATE_METRICS.namePillTopY * viewport.h
+  const pillBottom = viewport.y + TEMPLATE_METRICS.namePillBottomY * viewport.h
+  const pillCenterX = (pillLeft + pillRight) / 2
+  const pillCenterY = (pillTop + pillBottom) / 2
+  const maxNameW = pillRight - pillLeft
 
-        ctx.fillStyle = '#ffffff'
-        ctx.textAlign = 'center'
-        ctx.fillText(bonusText, bX + bWidth / 2, bY + 23)
+  const displayName = options.displayName.trim() || 'Atendente'
+  const subtitleParts: string[] = []
+  if (options.showMetricsSubtitle) {
+    if (options.unitName) subtitleParts.push(options.unitName)
+    subtitleParts.push(`${options.satisfactionRate}% Satisfação`)
+  }
+  const subtitleText = subtitleParts.join(' • ')
 
-        // --- Nome do Atendente ---
-        ctx.textAlign = 'left'
-        ctx.fillStyle = '#1a202c'
-        ctx.font = '800 42px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText(item.sellerName, cardX + innerPaddingX, currentY + 115)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
-        // --- Divisor Suave ---
-        ctx.strokeStyle = '#e6f0fa'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(cardX + innerPaddingX, currentY + 145)
-        ctx.lineTo(cardX + cardWidth - innerPaddingX, currentY + 145)
-        ctx.stroke()
-
-        // --- Grid de Estatísticas (2 Caixas Lado a Lado) ---
-        const gridY = currentY + 172
-        const gridWidth = cardWidth - innerPaddingX * 2
-        const statGap = 20
-        const statBoxW = (gridWidth - statGap) / 2
-        const statBoxH = 150
-
-        // Caixa 1: Nível de Satisfação (Highlight / Destaque)
-        const box1X = cardX + innerPaddingX
-        ctx.fillStyle = '#e6f0fa'
-        roundRect(ctx, box1X, gridY, statBoxW, statBoxH, 18)
-        ctx.fill()
-        ctx.strokeStyle = '#0056b3'
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-
-        ctx.fillStyle = '#0056b3'
-        ctx.font = '800 52px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText(`${item.satisfactionRate}%`, box1X + 28, gridY + 68)
-
-        ctx.fillStyle = '#4a5568'
-        ctx.font = '600 15px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText('NÍVEL DE SATISFAÇÃO', box1X + 28, gridY + 108)
-
-        // Caixa 2: Total de Avaliações
-        const box2X = box1X + statBoxW + statGap
-        ctx.fillStyle = '#fafcfd'
-        roundRect(ctx, box2X, gridY, statBoxW, statBoxH, 18)
-        ctx.fill()
-        ctx.strokeStyle = '#b3d4f5'
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-
-        ctx.fillStyle = '#0056b3'
-        ctx.font = '800 52px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText(`${item.totalEvaluations}`, box2X + 28, gridY + 68)
-
-        ctx.fillStyle = '#4a5568'
-        ctx.font = '600 15px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText('TOTAL DE AVALIAÇÕES', box2X + 28, gridY + 108)
-
-        // --- Rodapé do Card (Sem ícone de brilho) ---
-        const footerY = currentY + 368
-        ctx.fillStyle = '#4a5568'
-        ctx.font = '600 17px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillText(
-          `${item.excellentCount} avaliações Ótimas • ${item.goodCount} avaliações Boas`,
-          cardX + innerPaddingX,
-          footerY
-        )
-
-        currentY += cardHeight + cardGap
-      })
+  if (subtitleText) {
+    let nameSize = 44
+    while (nameSize > 24) {
+      ctx.font = `800 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(displayName).width <= maxNameW) break
+      nameSize -= 2
     }
+    ctx.fillStyle = '#3f9fe0'
+    ctx.fillText(displayName, pillCenterX, pillCenterY - 14)
 
-    // Trigger Download
-    const dataUrl = canvas.toDataURL('image/png')
-    const link = document.createElement('a')
-    link.href = dataUrl
-    link.download = `destaques-atendimento-${unitName.toLowerCase().replace(/\s+/g, '-')}-${podiumMonth}.png`
-    link.click()
-  }
-
-  if (logo.complete) {
-    drawAndExport()
+    let subSize = 19
+    while (subSize > 13) {
+      ctx.font = `700 ${subSize}px "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(subtitleText).width <= maxNameW) break
+      subSize -= 1
+    }
+    ctx.fillStyle = '#1f3e7a'
+    ctx.fillText(subtitleText, pillCenterX, pillCenterY + 24)
   } else {
-    logo.onload = () => drawAndExport()
-    logo.onerror = () => drawAndExport()
+    let nameSize = 56
+    while (nameSize > 26) {
+      ctx.font = `800 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif`
+      if (ctx.measureText(displayName).width <= maxNameW) break
+      nameSize -= 2
+    }
+    ctx.fillStyle = '#3f9fe0'
+    ctx.fillText(displayName, pillCenterX, pillCenterY + 2)
   }
+
+  ctx.textBaseline = 'alphabetic'
+
+  // 4. Podium Position inside the Golden Medallion Seal
+  const monthBadge = options.showMonthInSeal
+    ? formatMonthYearShort(options.podiumMonth)
+    : null
+  drawGoldenMedalRank(ctx, viewport, options.position, monthBadge || null)
+}
+
+export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('Falha ao gerar imagem PNG.'))
+          return
+        }
+        resolve(blob)
+      },
+      'image/png',
+      1
+    )
+  })
+}
+
+export async function downloadCanvasPng(
+  canvas: HTMLCanvasElement,
+  filename: string
+): Promise<void> {
+  const blob = await canvasToPngBlob(canvas)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function copyCanvasPngToClipboard(
+  canvas: HTMLCanvasElement
+): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    throw new Error(
+      'Seu navegador não suporta cópia direta de imagem. Use o botão Baixar PNG.'
+    )
+  }
+  const blob = await canvasToPngBlob(canvas)
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+}
+
+export async function shareCanvasPng(
+  canvas: HTMLCanvasElement,
+  filename: string,
+  title: string
+): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.share) {
+    return false
+  }
+  const blob = await canvasToPngBlob(canvas)
+  const file = new File([blob], filename, { type: 'image/png' })
+  if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+    return false
+  }
+  await navigator.share({
+    title,
+    files: [file],
+  })
+  return true
+}
+
+export function slugifyFilename(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
 }
