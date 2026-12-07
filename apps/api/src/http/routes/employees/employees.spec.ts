@@ -590,4 +590,107 @@ describe('Employees & HR Document Requests Unit Tests', () => {
       })
     )
   })
+
+  test('should allow creating a new user account with role and permissions when editing an imported employee without userId', async () => {
+    const newUserId = '523e4567-e89b-12d3-a456-426614174005'
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({
+        id: hrUserId,
+        role: 'EMPLOYEE',
+        permissions: ['employees:manage'],
+        unitId: null,
+      } as any)
+      // Username uniqueness check
+      .mockResolvedValueOnce(null)
+
+    vi.mocked(prisma.employee.findUnique).mockResolvedValueOnce({
+      id: employeeId,
+      registrationNumber: 'MASTER-MS0010',
+      fullName: 'Maria Silva',
+      cpf: '12345678901',
+      userId: null,
+      unitId: null,
+    } as any)
+
+    vi.mocked(prisma.user.create).mockResolvedValueOnce({
+      id: newUserId,
+      username: 'MASTER-MS0010',
+      role: 'EMPLOYEE',
+      permissions: ['evaluations:receive'],
+    } as any)
+
+    vi.mocked(prisma.employee.update).mockResolvedValueOnce({
+      id: employeeId,
+      registrationNumber: 'MASTER-MS0010',
+      fullName: 'Maria Silva',
+      userId: newUserId,
+    } as any)
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/employees/${employeeId}`,
+      payload: {
+        userId: null,
+        createAccount: {
+          password: '123456',
+          role: 'EMPLOYEE',
+          permissions: ['evaluations:receive'],
+        },
+      },
+    })
+
+    expect(res.statusCode).toBe(204)
+    expect(prisma.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          name: 'Maria Silva',
+          username: 'MASTER-MS0010',
+          role: 'EMPLOYEE',
+          permissions: ['evaluations:receive'],
+        }),
+      })
+    )
+    expect(prisma.employee.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: employeeId },
+        data: expect.objectContaining({
+          userId: newUserId,
+        }),
+      })
+    )
+  })
+
+  test('should block non-ADMIN from creating an ADMIN user account when editing an employee', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: hrUserId,
+      role: 'EMPLOYEE',
+      permissions: ['employees:manage'],
+      unitId: null,
+    } as any)
+
+    vi.mocked(prisma.employee.findUnique).mockResolvedValueOnce({
+      id: employeeId,
+      registrationNumber: 'MASTER-MS0010',
+      fullName: 'Maria Silva',
+      cpf: '12345678901',
+      userId: null,
+      unitId: null,
+    } as any)
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/employees/${employeeId}`,
+      payload: {
+        userId: null,
+        createAccount: {
+          password: '123456',
+          role: 'ADMIN',
+          permissions: [],
+        },
+      },
+    })
+
+    expect(res.statusCode).toBe(401)
+    expect(prisma.user.create).not.toHaveBeenCalled()
+  })
 })

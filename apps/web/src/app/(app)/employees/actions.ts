@@ -175,6 +175,7 @@ export async function updateEmployeeAction(
     revalidatePath('/employees')
     revalidatePath('/evaluations')
     revalidatePath('/collections')
+    revalidatePath('/settings')
     return { success: true }
   } catch (error) {
     return {
@@ -228,6 +229,7 @@ export async function changeEmployeeStatusAction(
     revalidatePath('/employees')
     revalidatePath('/evaluations')
     revalidatePath('/collections')
+    revalidatePath('/settings')
     return { success: true }
   } catch (error) {
     return {

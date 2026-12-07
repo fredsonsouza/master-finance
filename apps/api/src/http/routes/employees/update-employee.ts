@@ -2,7 +2,14 @@ import { auth } from '@/http/middlewares/auth'
 import { logAction } from '@/lib/audit'
 import { prisma } from '@/lib/prisma'
 import { validateAndNormalizeEmployeePhoto } from '@/utils/employee-photo'
-import { type Permission, defineAbilityFor } from '@saas/auth'
+import {
+  type Permission,
+  canGrantAccess,
+  defineAbilityFor,
+  permissionSchema,
+  roleSchema,
+} from '@saas/auth'
+import { hash } from 'bcryptjs'
 import type { FastifyInstance } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
@@ -106,6 +113,13 @@ export async function updateEmployee(app: FastifyInstance) {
             sectorId: z.string().uuid().nullable().optional(),
             departmentId: z.string().uuid().nullable().optional(),
             userId: z.string().uuid().nullable().optional(),
+            createAccount: z
+              .object({
+                password: z.string().min(4),
+                role: roleSchema.default('EMPLOYEE'),
+                permissions: z.array(permissionSchema).optional().default([]),
+              })
+              .optional(),
           }),
           response: {
             204: z.null(),
@@ -181,6 +195,8 @@ export async function updateEmployee(app: FastifyInstance) {
           dataToUpdate.registrationNumber = reg
         }
 
+        let createdAccountUsername: string | null = null
+
         if (
           body.userId !== undefined &&
           body.userId !== existingEmployee.userId
@@ -196,6 +212,61 @@ export async function updateEmployee(app: FastifyInstance) {
             }
           }
           dataToUpdate.userId = body.userId
+        }
+
+        const effectiveUserIdAfterLink =
+          body.userId !== undefined ? body.userId : existingEmployee.userId
+
+        if (!effectiveUserIdAfterLink && body.createAccount) {
+          const uniquePermissions =
+            body.createAccount.role === 'ADMIN'
+              ? []
+              : Array.from(new Set(body.createAccount.permissions ?? []))
+
+          const grantCheck = canGrantAccess(
+            {
+              role: requestingUser.role,
+              permissions: requestingUser.permissions as Permission[],
+            },
+            body.createAccount.role,
+            uniquePermissions
+          )
+
+          if (!grantCheck.allowed) {
+            throw new UnauthorizedError(grantCheck.reason)
+          }
+
+          const targetUsername =
+            dataToUpdate.registrationNumber ??
+            existingEmployee.registrationNumber
+
+          const existingUsername = await prisma.user.findUnique({
+            where: { username: targetUsername },
+          })
+
+          if (existingUsername) {
+            throw new BadRequestError(
+              `Já existe um usuário com o login ${targetUsername}. Selecione-o na opção "Vincular a um Usuário Existente".`
+            )
+          }
+
+          const password_hash = await hash(body.createAccount.password, 6)
+          const createdUser = await prisma.user.create({
+            data: {
+              name: (body.fullName ?? existingEmployee.fullName).trim(),
+              username: targetUsername,
+              password_hash,
+              role: body.createAccount.role,
+              permissions: uniquePermissions,
+              unitId:
+                (body.unitId !== undefined
+                  ? body.unitId
+                  : existingEmployee.unitId) || null,
+            },
+          })
+
+          dataToUpdate.userId = createdUser.id
+          createdAccountUsername = createdUser.username
         }
 
         if (body.photoUrl !== undefined) {
@@ -294,7 +365,9 @@ export async function updateEmployee(app: FastifyInstance) {
           action: 'UPDATE',
           resource: 'EMPLOYEE',
           resourceId: id,
-          details: `Atualizou a ficha do colaborador ${updated.fullName} (Matrícula: ${updated.registrationNumber})`,
+          details: createdAccountUsername
+            ? `Atualizou a ficha do colaborador ${updated.fullName} (Matrícula: ${updated.registrationNumber}) e criou a conta de acesso (${createdAccountUsername})`
+            : `Atualizou a ficha do colaborador ${updated.fullName} (Matrícula: ${updated.registrationNumber})`,
         })
 
         return reply.status(204).send(null)

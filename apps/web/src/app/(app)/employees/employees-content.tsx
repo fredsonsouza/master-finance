@@ -28,6 +28,7 @@ import {
   type Permission,
   ROLE_LABELS,
   type Role,
+  hasPermission,
 } from '@/lib/permissions'
 import {
   composeFullAddress,
@@ -73,6 +74,7 @@ import {
   Users,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -270,6 +272,12 @@ export function EmployeesContent({
   currentUserRole,
   currentUserPermissions,
 }: Props) {
+  const router = useRouter()
+  const canImportPdf = hasPermission(
+    { role: currentUserRole, permissions: currentUserPermissions },
+    'employees:import_pdf'
+  )
+
   const [employees, setEmployees] = useState<Employee[]>(initialEmployees)
   const [summary, setSummary] = useState(initialSummary)
   const [pagination, setPagination] = useState(initialPagination)
@@ -809,7 +817,7 @@ export function EmployeesContent({
         generalObservations: generalObservations.trim() || null,
       }
 
-      if (!editingEmployee && createUserAccount && !userId) {
+      if (createUserAccount && !userId) {
         const defaultPass =
           accountPassword.trim().length >= 4
             ? accountPassword.trim()
@@ -825,10 +833,15 @@ export function EmployeesContent({
         const res = await updateEmployeeAction(editingEmployee.id, payload)
         if (res.success) {
           toast.success(
-            `Ficha de ${fullName} (${editingEmployee.registrationNumber}) atualizada com sucesso!`
+            payload.createAccount
+              ? `Ficha de ${fullName} atualizada e conta de acesso criada (Login: ${editingEmployee.registrationNumber})!`
+              : `Ficha de ${fullName} (${editingEmployee.registrationNumber}) atualizada com sucesso!`
           )
           setIsFormOpen(false)
           await loadEmployees({ page: pagination.page })
+          if (payload.createAccount) {
+            router.refresh()
+          }
         } else {
           toast.error(res.message || 'Não foi possível atualizar a ficha.')
         }
@@ -840,6 +853,9 @@ export function EmployeesContent({
           )
           setIsFormOpen(false)
           await loadEmployees({ page: 1 })
+          if (payload.createAccount) {
+            router.refresh()
+          }
         } else {
           toast.error(res.message || 'Não foi possível salvar o colaborador.')
         }
@@ -1002,7 +1018,7 @@ export function EmployeesContent({
 
       {/* Top Action Buttons (above search & filters) */}
       <div className="flex flex-wrap items-center justify-end gap-2.5">
-        {currentUserRole === 'ADMIN' && (
+        {canImportPdf && (
           <Button
             type="button"
             variant="outline"
@@ -2885,7 +2901,7 @@ export function EmployeesContent({
                 </select>
               </div>
 
-              {!editingEmployee && !userId && (
+              {!userId && (
                 <div className="border border-outline-variant/25 rounded-xl p-4 space-y-4">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -2895,8 +2911,9 @@ export function EmployeesContent({
                       className="h-4 w-4 rounded border-outline-variant"
                     />
                     <span className="text-sm font-semibold text-on-surface">
-                      Criar automaticamente conta de acesso (login via Matrícula
-                      ou CPF)
+                      {editingEmployee
+                        ? 'Criar nova conta de acesso para este colaborador (login via Matrícula ou CPF)'
+                        : 'Criar automaticamente conta de acesso (login via Matrícula ou CPF)'}
                     </span>
                   </label>
 
@@ -3071,7 +3088,7 @@ export function EmployeesContent({
         </DialogContent>
       </Dialog>
 
-      {currentUserRole === 'ADMIN' && (
+      {canImportPdf && (
         <ImportEmployeesPdfDialog
           open={isImportPdfOpen}
           onOpenChange={setIsImportPdfOpen}

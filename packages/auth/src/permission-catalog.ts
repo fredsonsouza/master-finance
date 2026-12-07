@@ -17,6 +17,7 @@ export const PERMISSIONS = [
   'employees:manage',
   'hr_reports:manage',
   'birthdays:manage',
+  'employees:import_pdf',
   'users:manage',
   'settings:structure',
   'logs:view',
@@ -173,6 +174,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         description:
           'Visualizar aniversariantes do mês, acompanhar avisos próximos à data e gerar cards comemorativos.',
       },
+      {
+        key: 'employees:import_pdf',
+        label: 'Importar PDF (Migração)',
+        description:
+          'Importar e atualizar fichas de colaboradores em lote a partir de PDFs do sistema contábil.',
+      },
     ],
   },
   {
@@ -323,6 +330,7 @@ export function hasAnyPermission(
 }
 
 export const PRIVILEGED_PERMISSIONS: readonly Permission[] = [
+  'employees:import_pdf',
   'users:manage',
   'settings:structure',
   'logs:view',

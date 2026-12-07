@@ -54,11 +54,11 @@ describe('Employees Batch PDF Import Unit Tests', () => {
     await app.register(importEmployeesBatch)
   })
 
-  test('blocks non-ADMIN users from check-cpfs and import-batch', async () => {
+  test('blocks users without employees:import_pdf permission from check-cpfs and import-batch', async () => {
     ;(prisma.user.findUnique as any).mockResolvedValue({
       id: employeeUserId,
       role: 'EMPLOYEE',
-      permissions: ['MANAGE_EMPLOYEES'],
+      permissions: ['employees:manage'],
     })
 
     const res1 = await app.inject({
@@ -84,6 +84,26 @@ describe('Employees Batch PDF Import Unit Tests', () => {
       },
     })
     expect(res2.statusCode).toBe(401)
+  })
+
+  test('allows EMPLOYEE with employees:import_pdf permission to check CPFs', async () => {
+    ;(prisma.user.findUnique as any).mockResolvedValue({
+      id: employeeUserId,
+      role: 'EMPLOYEE',
+      permissions: ['employees:manage', 'employees:import_pdf'],
+    })
+    ;(prisma.employee.findMany as any).mockResolvedValue([
+      { cpf: '12345678901' },
+    ])
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/employees/import-batch/check-cpfs',
+      payload: { cpfs: ['123.456.789-01'] },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ existingCpfs: ['12345678901'] })
   })
 
   test('returns existing normalized CPFs for ADMIN', async () => {

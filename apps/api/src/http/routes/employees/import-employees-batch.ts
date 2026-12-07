@@ -2,6 +2,7 @@ import { auth } from '@/http/middlewares/auth'
 import { logAction } from '@/lib/audit'
 import { prisma } from '@/lib/prisma'
 import { formatRegistrationNumber } from '@/utils/employee-registration'
+import { type Permission, hasPermission } from '@saas/auth'
 import type { FastifyInstance } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
@@ -116,9 +117,18 @@ export async function importEmployeesBatch(app: FastifyInstance) {
           where: { id: currentUserId },
         })
 
-        if (!requestingUser || requestingUser.role !== 'ADMIN') {
+        if (
+          !requestingUser ||
+          !hasPermission(
+            {
+              role: requestingUser.role,
+              permissions: requestingUser.permissions as Permission[],
+            },
+            'employees:import_pdf'
+          )
+        ) {
           throw new UnauthorizedError(
-            'Apenas administradores podem utilizar a importação em lote de colaboradores.'
+            'Você não tem permissão para utilizar a importação em lote de colaboradores.'
           )
         }
 
@@ -210,9 +220,18 @@ export async function importEmployeesBatch(app: FastifyInstance) {
           where: { id: currentUserId },
         })
 
-        if (!requestingUser || requestingUser.role !== 'ADMIN') {
+        if (
+          !requestingUser ||
+          !hasPermission(
+            {
+              role: requestingUser.role,
+              permissions: requestingUser.permissions as Permission[],
+            },
+            'employees:import_pdf'
+          )
+        ) {
           throw new UnauthorizedError(
-            'Apenas administradores podem utilizar a importação em lote de colaboradores.'
+            'Você não tem permissão para utilizar a importação em lote de colaboradores.'
           )
         }
 
