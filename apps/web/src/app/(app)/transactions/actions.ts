@@ -5,15 +5,21 @@ import { getActiveUnit } from '@/components/unit-switcher-action'
 import { createTransaction } from '@/http/create-transaction'
 import {
   type CreateStockMovementPayload,
+  type ImportNfePayload,
+  type StockOperationKind,
   type StockReceiptStatus,
   confirmStockMovementReceipt,
+  createPartner,
   createStockMovement,
   createStockRequester,
   deleteStockMovement,
   getItemBatches,
+  getPartners,
   getStockMovements,
   getStockRequesters,
+  importNfeXmlHttp,
   lookupStockBarcode,
+  parseNfeXmlHttp,
 } from '@/http/stock-inventory'
 import { hasPermission } from '@/lib/permissions'
 import { revalidatePath, updateTag } from 'next/cache'
@@ -41,7 +47,10 @@ export async function fetchStockMovementsAction(params?: {
   perPage?: number
   unitId?: string | null
   sectorId?: string | null
+  partnerId?: string | null
+  supplierId?: string | null
   type?: 'ENTRY' | 'EXIT' | null
+  operationKind?: StockOperationKind | null
   receiptStatus?: StockReceiptStatus | null
   startDate?: string | null
   endDate?: string | null
@@ -279,6 +288,125 @@ export async function createStockRequesterAction(body: {
       'Erro ao cadastrar solicitante terceiro.'
     )
     return { success: false, requester: null, message }
+  }
+}
+
+export async function parseNfeXmlAction(xmlContent: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await parseNfeXmlHttp(token, xmlContent)
+    return { success: true, data, message: null }
+  } catch (err) {
+    const message = await extractErrorMessage(
+      err,
+      'Erro ao ler o arquivo XML da NF-e.'
+    )
+    return { success: false, data: null, message }
+  }
+}
+
+export async function importNfeXmlAction(
+  payload: Omit<ImportNfePayload, 'unitId'> & { unitId?: string }
+) {
+  const { token, user } = await auth()
+  if (!token) {
+    return {
+      success: false,
+      movementId: null,
+      code: null,
+      batchesCreated: 0,
+      message: 'Não autenticado',
+    }
+  }
+
+  let unitId = user.unitId
+  if (hasPermission(user, 'scope:all_units')) {
+    if (payload.unitId) {
+      unitId = payload.unitId
+    } else {
+      const activeUnit = await getActiveUnit()
+      if (activeUnit) unitId = activeUnit
+    }
+  }
+
+  if (!unitId) {
+    return {
+      success: false,
+      movementId: null,
+      code: null,
+      batchesCreated: 0,
+      message: 'Selecione uma unidade de entrada.',
+    }
+  }
+
+  try {
+    const res = await importNfeXmlHttp(token, { ...payload, unitId })
+    updateTag('transactions')
+    updateTag('stock-movements')
+    revalidatePath('/transactions')
+    revalidatePath('/items')
+    return {
+      success: true,
+      movementId: res.movementId,
+      code: res.code,
+      batchesCreated: res.batchesCreated,
+      message: null,
+    }
+  } catch (err) {
+    const message = await extractErrorMessage(
+      err,
+      'Erro ao importar NF-e no estoque.'
+    )
+    return {
+      success: false,
+      movementId: null,
+      code: null,
+      batchesCreated: 0,
+      message,
+    }
+  }
+}
+
+export async function fetchPartnersForTxAction() {
+  const { token } = await auth()
+  if (!token)
+    return { success: false, partners: [], message: 'Não autenticado' }
+
+  try {
+    const res = await getPartners(token)
+    return { success: true, partners: res.partners, message: null }
+  } catch (err) {
+    const message = await extractErrorMessage(
+      err,
+      'Erro ao carregar conveniados.'
+    )
+    return { success: false, partners: [], message }
+  }
+}
+
+export async function createPartnerQuickAction(body: {
+  name: string
+  document?: string | null
+  phone?: string | null
+  defaultMarkupPercent: number
+}) {
+  const { token } = await auth()
+  if (!token)
+    return { success: false, partner: null, message: 'Não autenticado' }
+
+  try {
+    const res = await createPartner(token, body)
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    return { success: true, partner: res.partner, message: null }
+  } catch (err) {
+    const message = await extractErrorMessage(
+      err,
+      'Erro ao cadastrar conveniado.'
+    )
+    return { success: false, partner: null, message }
   }
 }
 

@@ -16,19 +16,24 @@ import type { Sector } from '@/http/get-sectors'
 import type { Unit } from '@/http/get-units'
 import type {
   ItemBatchesResponse,
+  PartnerSummary,
   StockBatchInfo,
+  StockOperationKind,
   StockRequesterInternalUser,
   StockRequesterThirdParty,
 } from '@/http/stock-inventory'
 import {
   AlertTriangle,
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Barcode,
   Building2,
   Check,
+  Handshake,
   Loader2,
   Package,
+  Percent,
   Plus,
   Search,
   Trash2,
@@ -38,6 +43,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
+  createPartnerQuickAction,
   createStockMovementAction,
   createStockRequesterAction,
   fetchItemBatchesForTxAction,
@@ -45,12 +51,15 @@ import {
   lookupBarcodeAction,
 } from './actions'
 
+type MovementMode = 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER' | 'ENTRY_MANUAL'
+
 interface Props {
   items: Item[]
   sectors: Sector[]
   units: Unit[]
   initialThirdParties: StockRequesterThirdParty[]
   initialInternalUsers: StockRequesterInternalUser[]
+  initialPartners: PartnerSummary[]
   onCreated?: (
     movementId: string,
     code: string,
@@ -70,7 +79,9 @@ interface QueuedLine {
   manufacturedAt: string | null
   expirationDate: string | null
   quantity: number
-  value: number
+  value: number // unit cost (for ENTRY/EXIT/TRANSFER) or lot cost base
+  markupPercent: number | null
+  saleUnitPrice: number | null
   expiredOverrideConfirmed: boolean
   expiredOverrideReason: string | null
 }
@@ -117,22 +128,34 @@ export function CreateStockMovementDialog({
   units,
   initialThirdParties,
   initialInternalUsers,
+  initialPartners,
   onCreated,
 }: Props) {
   const [open, setOpen] = useState(false)
-  const [type, setType] = useState<'ENTRY' | 'EXIT'>('EXIT')
+  const [mode, setMode] = useState<MovementMode>('EXIT_INTERNAL')
   const [date, setDate] = useState(getTodayYmd())
   const [unitId, setUnitId] = useState(units[0]?.id || '')
+  const [destinationUnitId, setDestinationUnitId] = useState(units[1]?.id || '')
   const [sectorId, setSectorId] = useState('')
   const [notes, setNotes] = useState('')
   const [openReceiptAfter, setOpenReceiptAfter] = useState(true)
+
+  // Partners (Conveniados) state
+  const [partners, setPartners] = useState<PartnerSummary[]>(initialPartners)
+  const [partnerId, setPartnerId] = useState('')
+  const [markupInput, setMarkupInput] = useState('0')
+  const [showNewPartner, setShowNewPartner] = useState(false)
+  const [newPartnerName, setNewPartnerName] = useState('')
+  const [newPartnerDoc, setNewPartnerDoc] = useState('')
+  const [newPartnerMarkup, setNewPartnerMarkup] = useState('15')
+  const [isCreatingPartner, setIsCreatingPartner] = useState(false)
 
   // Requesters state
   const [thirdParties, setThirdParties] =
     useState<StockRequesterThirdParty[]>(initialThirdParties)
   const [internalUsers, setInternalUsers] =
     useState<StockRequesterInternalUser[]>(initialInternalUsers)
-  const [requesterSelection, setRequesterSelection] = useState('') // '', 'user:<id>', 'third:<id>', 'manual'
+  const [requesterSelection, setRequesterSelection] = useState('')
   const [manualRequesterName, setManualRequesterName] = useState('')
 
   // Quick-add third-party inline form
@@ -142,7 +165,7 @@ export function CreateStockMovementDialog({
   const [newThirdPhone, setNewThirdPhone] = useState('')
   const [isCreatingThird, setIsCreatingThird] = useState(false)
 
-  // Inline item entry state (NO per-item sub-modal!)
+  // Inline item entry state
   const [barcodeInput, setBarcodeInput] = useState('')
   const [isLookingUpBarcode, setIsLookingUpBarcode] = useState(false)
   const [itemSearch, setItemSearch] = useState('')
@@ -153,7 +176,7 @@ export function CreateStockMovementDialog({
   const [loadingBatches, setLoadingBatches] = useState(false)
 
   const [selectedVariantId, setSelectedVariantId] = useState('')
-  const [selectedBatchId, setSelectedBatchId] = useState('') // '' = auto-FEFO on EXIT
+  const [selectedBatchId, setSelectedBatchId] = useState('')
 
   // ENTRY lot fields
   const [entryBatchNumber, setEntryBatchNumber] = useState('')
@@ -179,6 +202,11 @@ export function CreateStockMovementDialog({
 
   const qtyInputRef = useRef<HTMLInputElement>(null)
   const barcodeInputRef = useRef<HTMLInputElement>(null)
+
+  const isEntryMode = mode === 'ENTRY_MANUAL'
+  const isSaleMode = mode === 'EXIT_SALE'
+  const isTransferMode = mode === 'TRANSFER'
+  const txType: 'ENTRY' | 'EXIT' = isEntryMode ? 'ENTRY' : 'EXIT'
 
   const filteredItems = useMemo(() => {
     const q = itemSearch.trim().toLowerCase()
@@ -216,6 +244,23 @@ export function CreateStockMovementDialog({
     return selectedVariant.batches.find((b) => b.id === selectedBatchId) || null
   }, [selectedVariant, selectedBatchId])
 
+  const currentBaseCost = useMemo(() => {
+    const parsed = parseCurrencyMask(costMask)
+    if (parsed > 0) return parsed
+    if (selectedBatch && selectedBatch.unitCost > 0)
+      return selectedBatch.unitCost
+    return selectedItem?.value || 0
+  }, [costMask, selectedBatch, selectedItem])
+
+  const currentMarkupNum = useMemo(() => {
+    const n = Number.parseFloat(markupInput.replace(',', '.'))
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  }, [markupInput])
+
+  const previewSaleUnitPrice = useMemo(() => {
+    return Number((currentBaseCost * (1 + currentMarkupNum / 100)).toFixed(2))
+  }, [currentBaseCost, currentMarkupNum])
+
   // Refresh requesters when unit changes
   useEffect(() => {
     if (!open || !unitId) return
@@ -231,7 +276,6 @@ export function CreateStockMovementDialog({
     }
   }, [open, unitId])
 
-  // Load variants & FEFO batches whenever item, unit, or movement type changes
   async function loadItemBatches(
     item: Item,
     preferredVariantId?: string,
@@ -239,7 +283,7 @@ export function CreateStockMovementDialog({
     overrideType?: 'ENTRY' | 'EXIT'
   ) {
     const activeUnit = overrideUnitId ?? unitId
-    const activeType = overrideType ?? type
+    const activeType = overrideType ?? txType
 
     setLoadingBatches(true)
     const res = await fetchItemBatchesForTxAction(
@@ -254,7 +298,6 @@ export function CreateStockMovementDialog({
         ? variants.find((v) => v.id === preferredVariantId)
         : undefined
       if (!chosenVariant) {
-        // On EXIT prefer first variant with positive stock
         chosenVariant =
           (activeType === 'EXIT'
             ? variants.find((v) => v.totalStock > 0)
@@ -295,16 +338,25 @@ export function CreateStockMovementDialog({
     setLoadingBatches(false)
   }
 
-  function handleTypeSwitch(nextType: 'ENTRY' | 'EXIT') {
+  function handleModeSwitch(nextMode: MovementMode) {
     if (lines.length > 0) {
-      toast.info(
-        'Limpe os itens adicionados antes de trocar entre Entrada e Saída.'
-      )
+      toast.info('Limpe os itens adicionados antes de trocar a modalidade.')
       return
     }
-    setType(nextType)
-    setOpenReceiptAfter(nextType === 'EXIT')
+    setMode(nextMode)
+    setOpenReceiptAfter(nextMode !== 'ENTRY_MANUAL')
     setPendingExpiredLine(null)
+
+    if (
+      nextMode === 'TRANSFER' &&
+      (!destinationUnitId || destinationUnitId === unitId)
+    ) {
+      const otherUnit = units.find((u) => u.id !== unitId)
+      setDestinationUnitId(otherUnit?.id || '')
+    }
+
+    const nextType: 'ENTRY' | 'EXIT' =
+      nextMode === 'ENTRY_MANUAL' ? 'ENTRY' : 'EXIT'
     if (selectedItem) {
       loadItemBatches(
         selectedItem,
@@ -318,13 +370,25 @@ export function CreateStockMovementDialog({
   function handleUnitChange(nextUnitId: string) {
     setUnitId(nextUnitId)
     setPendingExpiredLine(null)
+    if (destinationUnitId === nextUnitId) {
+      const other = units.find((u) => u.id !== nextUnitId)
+      setDestinationUnitId(other?.id || '')
+    }
     if (selectedItem) {
       loadItemBatches(
         selectedItem,
         selectedVariantId || undefined,
         nextUnitId,
-        type
+        txType
       )
+    }
+  }
+
+  function handlePartnerChange(newPartnerId: string) {
+    setPartnerId(newPartnerId)
+    const found = partners.find((p) => p.id === newPartnerId)
+    if (found) {
+      setMarkupInput(String(found.defaultMarkupPercent))
     }
   }
 
@@ -345,7 +409,7 @@ export function CreateStockMovementDialog({
     setSelectedVariantId(newVariantId)
     setPendingExpiredLine(null)
     const variant = itemBatchesData?.variants.find((v) => v.id === newVariantId)
-    if (type === 'EXIT' && variant) {
+    if (txType === 'EXIT' && variant) {
       const firstValid = variant.batches.find(
         (b) => b.expirationStatus !== 'EXPIRED' && b.currentQuantity > 0
       )
@@ -417,6 +481,11 @@ export function CreateStockMovementDialog({
         ?.brandName ||
       'Padrão'
 
+    const appliedMarkup = isSaleMode ? currentMarkupNum : null
+    const computedSalePrice = isSaleMode
+      ? Number((params.unitCost * (1 + (appliedMarkup ?? 0) / 100)).toFixed(4))
+      : null
+
     const newLine: QueuedLine = {
       tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       itemId: selectedItem.id,
@@ -424,28 +493,29 @@ export function CreateStockMovementDialog({
       unitOfMeasure: selectedItem.unitOfMeasure || 'UN',
       variantId: selectedVariant?.id || selectedVariantId || null,
       brandName,
-      stockBatchId: type === 'EXIT' ? params.batch?.id || null : null,
+      stockBatchId: txType === 'EXIT' ? params.batch?.id || null : null,
       batchNumber:
-        type === 'EXIT'
+        txType === 'EXIT'
           ? params.batch?.batchNumber || null
           : entryBatchNumber.trim() || null,
       manufacturedAt:
-        type === 'EXIT'
+        txType === 'EXIT'
           ? params.batch?.manufacturedAt || null
           : entryManufacturedAt || null,
       expirationDate:
-        type === 'EXIT'
+        txType === 'EXIT'
           ? params.batch?.expirationDate || null
           : entryExpirationDate || null,
       quantity: params.quantity,
       value: params.unitCost,
+      markupPercent: appliedMarkup,
+      saleUnitPrice: computedSalePrice,
       expiredOverrideConfirmed: params.expiredOverrideConfirmed,
       expiredOverrideReason: params.expiredOverrideReason,
     }
 
     setLines((prev) => [...prev, newLine])
 
-    // Reset item entry bar for fast consecutive scanning/entry
     setSelectedItem(null)
     setItemSearch('')
     setItemBatchesData(null)
@@ -475,7 +545,7 @@ export function CreateStockMovementDialog({
 
     const unitCost = parseCurrencyMask(costMask)
 
-    if (type === 'EXIT') {
+    if (txType === 'EXIT') {
       if (selectedBatch) {
         const alreadyQueued = getAlreadyQueuedForBatch(selectedBatch.id)
         const remainingInBatch = selectedBatch.currentQuantity - alreadyQueued
@@ -486,11 +556,13 @@ export function CreateStockMovementDialog({
           return
         }
 
+        const effectiveCost = unitCost > 0 ? unitCost : selectedBatch.unitCost
+
         if (selectedBatch.expirationStatus === 'EXPIRED') {
           setPendingExpiredLine({
             batch: selectedBatch,
             quantity: qty,
-            unitCost: unitCost > 0 ? unitCost : selectedBatch.unitCost,
+            unitCost: effectiveCost,
           })
           setExpiredConfirmedCheck(false)
           setExpiredReason('')
@@ -500,14 +572,13 @@ export function CreateStockMovementDialog({
         commitLine({
           batch: selectedBatch,
           quantity: qty,
-          unitCost: unitCost > 0 ? unitCost : selectedBatch.unitCost,
+          unitCost: effectiveCost,
           expiredOverrideConfirmed: false,
           expiredOverrideReason: null,
         })
         return
       }
 
-      // Auto-FEFO fallback check
       const validStock = (selectedVariant?.batches || [])
         .filter((b) => b.expirationStatus !== 'EXPIRED')
         .reduce(
@@ -534,7 +605,6 @@ export function CreateStockMovementDialog({
       return
     }
 
-    // ENTRY
     commitLine({
       batch: null,
       quantity: qty,
@@ -587,6 +657,39 @@ export function CreateStockMovementDialog({
     }
   }
 
+  async function handleQuickCreatePartner() {
+    if (!newPartnerName.trim()) {
+      toast.error('Informe o nome do conveniado.')
+      return
+    }
+    const pct = Number.parseFloat(newPartnerMarkup.replace(',', '.')) || 0
+    setIsCreatingPartner(true)
+    const res = await createPartnerQuickAction({
+      name: newPartnerName.trim(),
+      document: newPartnerDoc.trim() || null,
+      defaultMarkupPercent: Math.max(0, pct),
+    })
+    setIsCreatingPartner(false)
+
+    if (res.success && res.partner) {
+      const created: PartnerSummary = {
+        ...res.partner,
+        movementsCount: 0,
+        createdAt: new Date().toISOString(),
+      }
+      setPartners((prev) => [...prev, created])
+      setPartnerId(created.id)
+      setMarkupInput(String(created.defaultMarkupPercent))
+      setNewPartnerName('')
+      setNewPartnerDoc('')
+      setNewPartnerMarkup('15')
+      setShowNewPartner(false)
+      toast.success(`Conveniado "${created.name}" cadastrado!`)
+    } else {
+      toast.error(res.message || 'Erro ao cadastrar conveniado.')
+    }
+  }
+
   function resetAll() {
     setLines([])
     setSelectedItem(null)
@@ -604,6 +707,7 @@ export function CreateStockMovementDialog({
     setRequesterSelection('')
     setManualRequesterName('')
     setShowNewThirdParty(false)
+    setShowNewPartner(false)
   }
 
   async function handleSubmitMovement() {
@@ -611,9 +715,21 @@ export function CreateStockMovementDialog({
       toast.error('Selecione a unidade.')
       return
     }
-    if (type === 'EXIT' && !sectorId) {
+    if (mode === 'EXIT_INTERNAL' && !sectorId) {
       toast.error('Selecione o setor de destino para registrar a saída.')
       return
+    }
+    if (isSaleMode && !partnerId) {
+      toast.error('Selecione o conveniado para registrar a venda/repasse.')
+      return
+    }
+    if (isTransferMode) {
+      if (!destinationUnitId || destinationUnitId === unitId) {
+        toast.error(
+          'Selecione uma unidade de destino diferente da unidade de origem.'
+        )
+        return
+      }
     }
     if (lines.length === 0) {
       toast.error('Adicione pelo menos um item à movimentação.')
@@ -624,7 +740,7 @@ export function CreateStockMovementDialog({
     let requesterThirdPartyId: string | null = null
     let requesterName: string | null = null
 
-    if (type === 'EXIT') {
+    if (txType === 'EXIT') {
       if (requesterSelection.startsWith('user:')) {
         requesterUserId = requesterSelection.slice(5)
       } else if (requesterSelection.startsWith('third:')) {
@@ -639,11 +755,13 @@ export function CreateStockMovementDialog({
 
     setIsSubmitting(true)
     const res = await createStockMovementAction({
-      type,
-      operationKind: type === 'ENTRY' ? 'ENTRY_MANUAL' : 'EXIT_INTERNAL',
+      type: txType,
+      operationKind: mode as StockOperationKind,
       date: new Date(`${date}T12:00:00Z`).toISOString(),
       unitId,
-      sectorId: type === 'EXIT' ? sectorId : null,
+      destinationUnitId: isTransferMode ? destinationUnitId : null,
+      sectorId: mode === 'EXIT_INTERNAL' ? sectorId : null,
+      partnerId: isSaleMode ? partnerId : null,
       requesterUserId,
       requesterThirdPartyId,
       requesterName,
@@ -654,6 +772,8 @@ export function CreateStockMovementDialog({
         stockBatchId: l.stockBatchId,
         quantity: l.quantity,
         value: l.value,
+        markupPercent: l.markupPercent,
+        saleUnitPrice: l.saleUnitPrice,
         batchNumber: l.batchNumber,
         manufacturedAt: l.manufacturedAt,
         expirationDate: l.expirationDate,
@@ -674,7 +794,11 @@ export function CreateStockMovementDialog({
     }
   }
 
-  const grandTotal = lines.reduce((sum, l) => sum + l.value * l.quantity, 0)
+  const grandTotal = lines.reduce(
+    (sum, l) =>
+      sum + (isSaleMode ? (l.saleUnitPrice ?? l.value) : l.value) * l.quantity,
+    0
+  )
   const totalQty = lines.reduce((sum, l) => sum + l.quantity, 0)
 
   return (
@@ -693,46 +817,74 @@ export function CreateStockMovementDialog({
       </DialogTrigger>
 
       <DialogContent className="max-w-5xl max-h-[93vh] !flex flex-col gap-0 !p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-4 border-b border-outline/15 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
-            <div>
-              <DialogTitle className="text-lg flex items-center gap-2">
-                <Package className="h-5 w-5 text-primary" />
-                Registrar Movimentação de Estoque
-              </DialogTitle>
-              <DialogDescription className="mt-0.5">
-                Lançamento rápido na mesma tela com seleção de marca/sub-item,
-                sugestão automática FEFO (1º Validade / 2º Lote) e comprovante.
-              </DialogDescription>
-            </div>
+        <DialogHeader className="px-6 pt-5 pb-4 border-b border-outline/15 shrink-0 space-y-3">
+          <div className="pr-6">
+            <DialogTitle className="text-lg flex items-center gap-2">
+              <Package className="h-5 w-5 text-primary" />
+              Registrar Movimentação de Estoque
+            </DialogTitle>
+            <DialogDescription className="mt-0.5">
+              Lançamento rápido inline com FEFO (1º Validade / 2º Lote), venda a
+              conveniados (% sobre custo do lote) e transferência entre
+              unidades.
+            </DialogDescription>
+          </div>
 
-            {/* Type Toggle */}
-            <div className="inline-flex rounded-lg border border-outline/25 bg-surface-container-lowest p-1">
+          {/* 4-Mode Selector */}
+          <div className="flex flex-wrap gap-1.5 rounded-lg border border-outline/25 bg-surface-container-lowest p-1 w-fit">
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('EXIT_INTERNAL')}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'EXIT_INTERNAL'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              Saída Interna
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('EXIT_SALE')}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'EXIT_SALE'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <Handshake className="h-3.5 w-3.5" />
+              Venda / Conveniado
+            </button>
+
+            {units.length > 1 && (
               <button
                 type="button"
-                onClick={() => handleTypeSwitch('EXIT')}
-                className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  type === 'EXIT'
-                    ? 'bg-rose-600 text-white shadow-xs'
+                onClick={() => handleModeSwitch('TRANSFER')}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'TRANSFER'
+                    ? 'bg-amber-600 text-white shadow-xs'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <ArrowUpRight className="h-3.5 w-3.5" />
-                Saída / Repasse
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                Transferência
               </button>
-              <button
-                type="button"
-                onClick={() => handleTypeSwitch('ENTRY')}
-                className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  type === 'ENTRY'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                <ArrowDownLeft className="h-3.5 w-3.5" />
-                Entrada no Estoque
-              </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('ENTRY_MANUAL')}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'ENTRY_MANUAL'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <ArrowDownLeft className="h-3.5 w-3.5" />
+              Entrada Manual
+            </button>
           </div>
         </DialogHeader>
 
@@ -752,7 +904,7 @@ export function CreateStockMovementDialog({
             <div className="space-y-1">
               <Label className="text-xs flex items-center gap-1">
                 <Building2 className="h-3 w-3 text-primary" />
-                Unidade *
+                {isTransferMode ? 'Unidade de Origem *' : 'Unidade *'}
               </Label>
               <select
                 value={unitId}
@@ -768,7 +920,7 @@ export function CreateStockMovementDialog({
               </select>
             </div>
 
-            {type === 'EXIT' ? (
+            {mode === 'EXIT_INTERNAL' && (
               <div className="space-y-1">
                 <Label className="text-xs">Setor de Destino *</Label>
                 <select
@@ -784,7 +936,62 @@ export function CreateStockMovementDialog({
                   ))}
                 </select>
               </div>
-            ) : (
+            )}
+
+            {isTransferMode && (
+              <div className="space-y-1">
+                <Label className="text-xs flex items-center gap-1 text-amber-700 dark:text-amber-400 font-semibold">
+                  <ArrowLeftRight className="h-3 w-3" />
+                  Unidade de Destino *
+                </Label>
+                <select
+                  value={destinationUnitId}
+                  onChange={(e) => setDestinationUnitId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-amber-500/40 bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+                >
+                  <option value="">Selecione o destino...</option>
+                  {units
+                    .filter((u) => u.id !== unitId)
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {isSaleMode && (
+              <div className="space-y-1">
+                <Label className="text-xs flex items-center justify-between text-indigo-700 dark:text-indigo-400 font-semibold">
+                  <span className="flex items-center gap-1">
+                    <Handshake className="h-3 w-3" />
+                    Conveniado *
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPartner((v) => !v)}
+                    className="text-[10px] underline cursor-pointer"
+                  >
+                    {showNewPartner ? 'Fechar' : '+ Novo'}
+                  </button>
+                </Label>
+                <select
+                  value={partnerId}
+                  onChange={(e) => handlePartnerChange(e.target.value)}
+                  className="h-9 w-full rounded-md border border-indigo-500/40 bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+                >
+                  <option value="">Selecione o conveniado...</option>
+                  {partners.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (+{p.defaultMarkupPercent}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {isEntryMode && (
               <div className="space-y-1">
                 <Label className="text-xs">Destino</Label>
                 <Input
@@ -800,18 +1007,68 @@ export function CreateStockMovementDialog({
               <Input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex: Reposição semanal, NF..."
+                placeholder="Ex: Reposição semanal, repasse..."
                 className="h-9 text-xs bg-surface"
               />
             </div>
 
-            {/* Requester Selector (EXIT only) */}
-            {type === 'EXIT' && (
+            {/* Inline Quick-Add Partner */}
+            {isSaleMode && showNewPartner && (
+              <div className="sm:col-span-2 lg:col-span-4 rounded-md border border-indigo-500/30 bg-indigo-500/5 p-3 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                <div className="space-y-1 sm:col-span-2">
+                  <Label className="text-[11px]">Nome do Conveniado *</Label>
+                  <Input
+                    value={newPartnerName}
+                    onChange={(e) => setNewPartnerName(e.target.value)}
+                    placeholder="Ex: Clínica Parceira Vida"
+                    className="h-8 text-xs bg-surface"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">CNPJ / CPF (Opc.)</Label>
+                  <Input
+                    value={newPartnerDoc}
+                    onChange={(e) => setNewPartnerDoc(e.target.value)}
+                    placeholder="00.000.000/0001-00"
+                    className="h-8 text-xs bg-surface"
+                  />
+                </div>
+                <div className="flex gap-1.5 items-end">
+                  <div className="flex-1 space-y-1">
+                    <Label className="text-[11px]">% Padrão</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={newPartnerMarkup}
+                      onChange={(e) => setNewPartnerMarkup(e.target.value)}
+                      className="h-8 text-xs bg-surface"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isCreatingPartner}
+                    onClick={handleQuickCreatePartner}
+                    className="h-8 px-2.5 text-xs cursor-pointer shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    {isCreatingPartner ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      'Salvar'
+                    )}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Requester Selector (all EXIT modes) */}
+            {txType === 'EXIT' && (
               <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-outline/10 space-y-2">
                 <div className="flex flex-wrap items-end gap-2.5">
                   <div className="flex-1 min-w-[240px] space-y-1">
                     <Label className="text-xs">
-                      Solicitante / Quem está retirando (Opcional)
+                      Solicitante / Portador (Quem está retirando)
                     </Label>
                     <select
                       value={requesterSelection}
@@ -918,7 +1175,7 @@ export function CreateStockMovementDialog({
             )}
           </div>
 
-          {/* Section 2: Fast Inline Item Entry Bar (No per-item sub-modal!) */}
+          {/* Section 2: Fast Inline Item Entry Bar */}
           <div className="rounded-lg border-2 border-primary/25 bg-surface p-4 space-y-3.5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wide text-primary flex items-center gap-1.5">
@@ -926,7 +1183,6 @@ export function CreateStockMovementDialog({
                 Adicionar Item à Lista (Lançamento Rápido)
               </h3>
 
-              {/* Barcode / EAN Quick Scanner */}
               <div className="flex items-center gap-1.5 w-full sm:w-72">
                 <div className="relative flex-1">
                   <Barcode className="h-3.5 w-3.5 text-primary absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -946,9 +1202,7 @@ export function CreateStockMovementDialog({
               </div>
             </div>
 
-            {/* Row A: Item Pai + Brand/Sub-item */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              {/* Searchable Item Pai Combobox */}
               <div className="md:col-span-7 space-y-1 relative">
                 <Label className="text-xs">Item Pai (Produto) *</Label>
                 <div className="relative">
@@ -1021,7 +1275,6 @@ export function CreateStockMovementDialog({
                 )}
               </div>
 
-              {/* Brand / Sub-item selector */}
               <div className="md:col-span-5 space-y-1">
                 <Label className="text-xs flex items-center justify-between">
                   <span>Marca / Sub-item</span>
@@ -1051,99 +1304,144 @@ export function CreateStockMovementDialog({
               </div>
             </div>
 
-            {/* Row B: Lot/Expiry (ENTRY vs EXIT FEFO) + Qty + Cost + Add */}
-            {type === 'EXIT' ? (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                <div className="md:col-span-6 space-y-1">
-                  <Label className="text-xs flex items-center justify-between">
-                    <span>Lote (Ordem FEFO: 1º Validade / 2º Lote)</span>
-                    {selectedBatch?.expirationStatus === 'EXPIRED' && (
-                      <span className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5">
-                        <AlertTriangle className="h-3 w-3" />
-                        Lote vencido!
-                      </span>
-                    )}
-                  </Label>
-                  <select
-                    value={selectedBatchId}
-                    onChange={(e) => handleBatchChange(e.target.value)}
-                    disabled={!selectedItem || loadingBatches}
-                    className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer disabled:opacity-50"
+            {txType === 'EXIT' ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div
+                    className={`${isSaleMode ? 'md:col-span-5' : 'md:col-span-6'} space-y-1`}
                   >
-                    <option value="">
-                      Automático FEFO (primeiros lotes válidos)
-                    </option>
-                    {(selectedVariant?.batches || []).map((b) => {
-                      const already = getAlreadyQueuedForBatch(b.id)
-                      const avail = Math.max(0, b.currentQuantity - already)
-                      const expTag =
-                        b.expirationStatus === 'EXPIRED'
-                          ? ' [VENCIDO]'
-                          : b.expirationStatus === 'EXPIRING_SOON'
-                            ? ` [Vence ${b.daysUntilExpiration}d]`
-                            : ''
-                      return (
-                        <option key={b.id} value={b.id} disabled={avail <= 0}>
-                          {b.batchNumber ? `Lote ${b.batchNumber}` : 'Sem lote'}{' '}
-                          • Val: {formatDateBr(b.expirationDate)} • Disp:{' '}
-                          {avail} • {formatBRL(b.unitCost)}
-                          {expTag}
-                        </option>
-                      )
-                    })}
-                  </select>
+                    <Label className="text-xs flex items-center justify-between">
+                      <span>Lote (Ordem FEFO: 1º Validade / 2º Lote)</span>
+                      {selectedBatch?.expirationStatus === 'EXPIRED' && (
+                        <span className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5">
+                          <AlertTriangle className="h-3 w-3" />
+                          Vencido!
+                        </span>
+                      )}
+                    </Label>
+                    <select
+                      value={selectedBatchId}
+                      onChange={(e) => handleBatchChange(e.target.value)}
+                      disabled={!selectedItem || loadingBatches}
+                      className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <option value="">
+                        Automático FEFO (primeiros lotes válidos)
+                      </option>
+                      {(selectedVariant?.batches || []).map((b) => {
+                        const already = getAlreadyQueuedForBatch(b.id)
+                        const avail = Math.max(0, b.currentQuantity - already)
+                        const expTag =
+                          b.expirationStatus === 'EXPIRED'
+                            ? ' [VENCIDO]'
+                            : b.expirationStatus === 'EXPIRING_SOON'
+                              ? ` [Vence ${b.daysUntilExpiration}d]`
+                              : ''
+                        return (
+                          <option key={b.id} value={b.id} disabled={avail <= 0}>
+                            {b.batchNumber
+                              ? `Lote ${b.batchNumber}`
+                              : 'Sem lote'}{' '}
+                            • Val: {formatDateBr(b.expirationDate)} • Disp:{' '}
+                            {avail} • {formatBRL(b.unitCost)}
+                            {expTag}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <Label className="text-xs">Qtd *</Label>
+                    <Input
+                      ref={qtyInputRef}
+                      type="number"
+                      min="1"
+                      value={quantityInput}
+                      onChange={(e) => setQuantityInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleAddLine()
+                        }
+                      }}
+                      disabled={!selectedItem}
+                      className="h-9 text-xs font-semibold"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <Label className="text-xs">Custo Lote (R$)</Label>
+                    <Input
+                      value={costMask}
+                      onChange={(e) => {
+                        const val = parseCurrencyMask(e.target.value)
+                        setCostMask(toCurrencyMask(val))
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleAddLine()
+                        }
+                      }}
+                      placeholder="R$ 0,00"
+                      disabled={!selectedItem}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  {isSaleMode && (
+                    <div className="md:col-span-1 space-y-1">
+                      <Label className="text-xs flex items-center gap-0.5 text-indigo-700 dark:text-indigo-400">
+                        <Percent className="h-3 w-3" />
+                        Adic.
+                      </Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={markupInput}
+                        onChange={(e) => setMarkupInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleAddLine()
+                          }
+                        }}
+                        disabled={!selectedItem}
+                        className="h-9 text-xs font-semibold"
+                      />
+                    </div>
+                  )}
+
+                  <div className="md:col-span-2">
+                    <Button
+                      type="button"
+                      onClick={handleAddLine}
+                      disabled={!selectedItem}
+                      className="h-9 w-full gap-1.5 text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Adicionar
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="md:col-span-2 space-y-1">
-                  <Label className="text-xs">Qtd *</Label>
-                  <Input
-                    ref={qtyInputRef}
-                    type="number"
-                    min="1"
-                    value={quantityInput}
-                    onChange={(e) => setQuantityInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        handleAddLine()
-                      }
-                    }}
-                    disabled={!selectedItem}
-                    className="h-9 text-xs font-semibold"
-                  />
-                </div>
-
-                <div className="md:col-span-2 space-y-1">
-                  <Label className="text-xs">Custo Unit. (R$)</Label>
-                  <Input
-                    value={costMask}
-                    onChange={(e) => {
-                      const val = parseCurrencyMask(e.target.value)
-                      setCostMask(toCurrencyMask(val))
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        handleAddLine()
-                      }
-                    }}
-                    placeholder="R$ 0,00"
-                    disabled={!selectedItem}
-                    className="h-9 text-xs"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <Button
-                    type="button"
-                    onClick={handleAddLine}
-                    disabled={!selectedItem}
-                    className="h-9 w-full gap-1.5 text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Adicionar
-                  </Button>
-                </div>
+                {isSaleMode && selectedItem && (
+                  <div className="rounded-md bg-indigo-500/10 border border-indigo-500/20 px-3 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 text-indigo-900 dark:text-indigo-200">
+                    <span>
+                      Base do Lote:{' '}
+                      <strong>{formatBRL(currentBaseCost)}</strong> +{' '}
+                      <strong>{currentMarkupNum}%</strong>
+                    </span>
+                    <span>
+                      Preço Unit. de Venda/Repasse:{' '}
+                      <strong className="text-indigo-700 dark:text-indigo-300">
+                        {formatBRL(previewSaleUnitPrice)}
+                      </strong>
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3 items-end">
@@ -1260,8 +1558,7 @@ export function CreateStockMovementDialog({
                         {formatDateBr(pendingExpiredLine.batch.expirationDate)}
                       </strong>
                       . Para prosseguir com o repasse, confirme explicitamente
-                      abaixo (esta liberação ficará registrada na auditoria e no
-                      comprovante).
+                      abaixo.
                     </p>
                   </div>
                 </div>
@@ -1347,10 +1644,10 @@ export function CreateStockMovementDialog({
                         Qtd
                       </th>
                       <th className="px-3.5 py-2.5 text-right font-semibold">
-                        Custo Unit.
+                        {isSaleMode ? 'Custo / %' : 'Custo Unit.'}
                       </th>
                       <th className="px-3.5 py-2.5 text-right font-semibold">
-                        Subtotal
+                        {isSaleMode ? 'Venda / Sub.' : 'Subtotal'}
                       </th>
                       <th className="px-3 py-2.5 text-right font-semibold">
                         Remover
@@ -1358,65 +1655,80 @@ export function CreateStockMovementDialog({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline/15">
-                    {lines.map((line) => (
-                      <tr
-                        key={line.tempId}
-                        className="hover:bg-surface-container-lowest"
-                      >
-                        <td className="px-3.5 py-2.5">
-                          <div className="font-semibold text-on-surface">
-                            {line.itemName}
-                          </div>
-                          <div className="text-[11px] text-on-surface-variant">
-                            Marca: {line.brandName}
-                            {line.expiredOverrideConfirmed && (
-                              <span className="ml-2 inline-flex items-center gap-0.5 text-rose-600 font-semibold">
-                                <AlertTriangle className="h-3 w-3" />
-                                Vencido autorizado
+                    {lines.map((line) => {
+                      const effectiveUnitPrice = isSaleMode
+                        ? (line.saleUnitPrice ?? line.value)
+                        : line.value
+                      return (
+                        <tr
+                          key={line.tempId}
+                          className="hover:bg-surface-container-lowest"
+                        >
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-semibold text-on-surface">
+                              {line.itemName}
+                            </div>
+                            <div className="text-[11px] text-on-surface-variant">
+                              Marca: {line.brandName}
+                              {line.expiredOverrideConfirmed && (
+                                <span className="ml-2 inline-flex items-center gap-0.5 text-rose-600 font-semibold">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  Vencido autorizado
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 font-mono">
+                            {line.batchNumber || (
+                              <span className="italic text-on-surface-variant">
+                                {txType === 'EXIT' && !line.stockBatchId
+                                  ? 'Auto FEFO'
+                                  : 'Sem lote'}
                               </span>
                             )}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-2.5 font-mono">
-                          {line.batchNumber || (
-                            <span className="italic text-on-surface-variant">
-                              {type === 'EXIT' && !line.stockBatchId
-                                ? 'Auto FEFO'
-                                : 'Sem lote'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          {line.expirationDate
-                            ? formatDateBr(line.expirationDate)
-                            : '—'}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-bold">
-                          {line.quantity} {line.unitOfMeasure}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right">
-                          {formatBRL(line.value)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right font-semibold text-primary">
-                          {formatBRL(line.value * line.quantity)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setLines((prev) =>
-                                prev.filter((l) => l.tempId !== line.tempId)
-                              )
-                            }
-                            className="h-7 w-7 text-rose-600 hover:text-rose-700 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            {line.expirationDate
+                              ? formatDateBr(line.expirationDate)
+                              : '—'}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-bold">
+                            {line.quantity} {line.unitOfMeasure}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right">
+                            {formatBRL(line.value)}
+                            {isSaleMode && line.markupPercent !== null && (
+                              <span className="block text-[10px] text-indigo-600 font-semibold">
+                                +{line.markupPercent}%
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right font-semibold text-primary">
+                            {formatBRL(effectiveUnitPrice * line.quantity)}
+                            {isSaleMode && (
+                              <span className="block text-[10px] font-normal text-on-surface-variant">
+                                ({formatBRL(effectiveUnitPrice)}/un)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() =>
+                                setLines((prev) =>
+                                  prev.filter((l) => l.tempId !== line.tempId)
+                                )
+                              }
+                              className="h-7 w-7 text-rose-600 hover:text-rose-700 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1459,8 +1771,15 @@ export function CreateStockMovementDialog({
                 </>
               ) : (
                 <>
-                  Confirmar {type === 'ENTRY' ? 'Entrada' : 'Saída'} (
-                  {lines.length})
+                  Confirmar{' '}
+                  {mode === 'ENTRY_MANUAL'
+                    ? 'Entrada'
+                    : mode === 'EXIT_SALE'
+                      ? 'Venda'
+                      : mode === 'TRANSFER'
+                        ? 'Transferência'
+                        : 'Saída'}{' '}
+                  ({lines.length})
                 </>
               )}
             </Button>

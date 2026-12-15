@@ -81,6 +81,195 @@ export interface StockRequestersResponse {
   internalUsers: StockRequesterInternalUser[]
 }
 
+export interface SupplierSummary {
+  id: string
+  cnpj: string
+  legalName: string
+  tradeName: string | null
+  phone: string | null
+  email: string | null
+  city: string | null
+  state: string | null
+  notes: string | null
+  active: boolean
+  mappedProductsCount: number
+  batchesCount: number
+  movementsCount: number
+  createdAt: string
+}
+
+export interface SupplierItemsResponse {
+  supplier: {
+    id: string
+    cnpj: string
+    legalName: string
+    tradeName: string | null
+    phone: string | null
+    email: string | null
+    city: string | null
+    state: string | null
+  }
+  mappedProducts: {
+    id: string
+    supplierProductCode: string
+    supplierProductName: string | null
+    supplierUnit: string | null
+    conversionFactor: number
+    variantId: string
+    brandName: string
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    updatedAt: string
+  }[]
+  purchaseHistory: {
+    batchId: string
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    brandName: string
+    unitName: string
+    batchNumber: string | null
+    expirationDate: string | null
+    initialQuantity: number
+    currentQuantity: number
+    unitCost: number
+    totalCost: number
+    nfeAccessKey: string | null
+    createdAt: string
+  }[]
+}
+
+export interface PartnerSummary {
+  id: string
+  name: string
+  document: string | null
+  phone: string | null
+  email: string | null
+  defaultMarkupPercent: number
+  notes: string | null
+  active: boolean
+  movementsCount: number
+  createdAt: string
+}
+
+export interface ParsedNfeLot {
+  batchNumber: string | null
+  quantity: number
+  manufacturedAt: string | null
+  expirationDate: string | null
+  source: 'rastro' | 'regex'
+}
+
+export interface ParsedNfeItemWithSuggestion {
+  nItem: number
+  cProd: string
+  cEAN: string | null
+  xProd: string
+  ncm: string | null
+  cfop: string | null
+  uCom: string
+  qCom: number
+  vUnCom: number
+  vProd: number
+  vDesc: number
+  vFrete: number
+  vIpi: number
+  vOutro: number
+  vItemNet: number
+  netUnitCost: number
+  infAdProd: string | null
+  lots: ParsedNfeLot[]
+  suggestedMapping: {
+    source: 'supplier_map' | 'ean'
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    variantId: string
+    brandName: string
+    conversionFactor: number
+  } | null
+}
+
+export interface ParseNfeResponse {
+  alreadyImported: boolean
+  existingMovement: {
+    id: string
+    code: string
+    date: string
+  } | null
+  existingSupplier: {
+    id: string
+    cnpj: string
+    legalName: string
+    tradeName: string | null
+  } | null
+  parsed: {
+    accessKey: string
+    invoiceNumber: string
+    series: string | null
+    issuedAt: string
+    supplier: {
+      cnpj: string
+      legalName: string
+      tradeName: string | null
+      phone: string | null
+      city: string | null
+      state: string | null
+    }
+    totals: {
+      totalProducts: number
+      totalDiscount: number
+      totalFreight: number
+      totalInvoice: number
+    }
+    items: ParsedNfeItemWithSuggestion[]
+  }
+}
+
+export interface ImportNfePayload {
+  nfeAccessKey: string
+  invoiceNumber: string
+  date: string
+  unitId: string
+  notes?: string | null
+  supplier: {
+    cnpj: string
+    legalName: string
+    tradeName?: string | null
+    phone?: string | null
+    city?: string | null
+    state?: string | null
+  }
+  items: {
+    cProd: string
+    xProd: string
+    uCom: string
+    qCom: number
+    vItemNet: number
+    ean?: string | null
+    ncm?: string | null
+    conversionFactor: number
+    saveMapping: boolean
+    variantId?: string | null
+    existingItemId?: string | null
+    newBrandName?: string | null
+    createNewItem?: {
+      name: string
+      unitOfMeasure: string
+      categoryId?: string | null
+      requiresExpiration: boolean
+      brandName: string
+    } | null
+    lots: {
+      batchNumber?: string | null
+      quantity: number
+      manufacturedAt?: string | null
+      expirationDate?: string | null
+    }[]
+  }[]
+}
+
 export type StockOperationKind =
   | 'ENTRY_MANUAL'
   | 'ENTRY_XML'
@@ -95,6 +284,9 @@ export interface StockMovementLine {
   type: 'ENTRY' | 'EXIT'
   quantity: number
   value: number
+  unitCost: number | null
+  markupPercent: number | null
+  saleUnitPrice: number | null
   totalValue: number
   expiredOverrideConfirmed: boolean
   expiredOverrideReason: string | null
@@ -136,6 +328,19 @@ export interface StockMovement {
     id: string
     name: string
   } | null
+  supplier: {
+    id: string
+    cnpj: string
+    legalName: string
+    tradeName: string | null
+  } | null
+  partner: {
+    id: string
+    name: string
+    defaultMarkupPercent: number
+  } | null
+  invoiceNumber: string | null
+  nfeAccessKey: string | null
   operatorUser: {
     id: string
     name: string
@@ -175,6 +380,8 @@ export interface GetStockMovementsResponse {
   movements: StockMovement[]
   pagination: StockMovementPagination
 }
+
+// --- Variants & Lots ---
 
 export async function getItemBatches(
   token: string,
@@ -263,6 +470,8 @@ export async function deleteItemVariant(
   })
 }
 
+// --- Stock Requesters ---
+
 export async function getStockRequesters(
   token: string,
   params?: { unitId?: string | null; search?: string | null }
@@ -305,12 +514,169 @@ export async function deleteStockRequester(token: string, id: string) {
   })
 }
 
+// --- Suppliers ---
+
+export async function getSuppliers(token: string, search?: string | null) {
+  return api
+    .get('suppliers', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams: search ? { search } : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<{ suppliers: SupplierSummary[] }>()
+}
+
+export async function createSupplier(
+  token: string,
+  data: {
+    cnpj: string
+    legalName: string
+    tradeName?: string | null
+    phone?: string | null
+    email?: string | null
+    city?: string | null
+    state?: string | null
+    notes?: string | null
+  }
+) {
+  return api
+    .post('suppliers', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: data,
+    })
+    .json<{
+      supplier: Omit<
+        SupplierSummary,
+        'mappedProductsCount' | 'batchesCount' | 'movementsCount' | 'createdAt'
+      >
+    }>()
+}
+
+export async function updateSupplier(
+  token: string,
+  id: string,
+  data: {
+    legalName?: string
+    tradeName?: string | null
+    phone?: string | null
+    email?: string | null
+    city?: string | null
+    state?: string | null
+    notes?: string | null
+  }
+) {
+  await api.put(`suppliers/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    json: data,
+  })
+}
+
+export async function deleteSupplier(token: string, id: string) {
+  await api.delete(`suppliers/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export async function getSupplierItems(token: string, supplierId: string) {
+  return api
+    .get(`suppliers/${supplierId}/items`, {
+      headers: { Authorization: `Bearer ${token}` },
+      next: { revalidate: 0 },
+    })
+    .json<SupplierItemsResponse>()
+}
+
+// --- Partners (Conveniados) ---
+
+export async function getPartners(token: string, search?: string | null) {
+  return api
+    .get('partners', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams: search ? { search } : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<{ partners: PartnerSummary[] }>()
+}
+
+export async function createPartner(
+  token: string,
+  data: {
+    name: string
+    document?: string | null
+    phone?: string | null
+    email?: string | null
+    defaultMarkupPercent: number
+    notes?: string | null
+  }
+) {
+  return api
+    .post('partners', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: data,
+    })
+    .json<{ partner: Omit<PartnerSummary, 'movementsCount' | 'createdAt'> }>()
+}
+
+export async function updatePartner(
+  token: string,
+  id: string,
+  data: {
+    name?: string
+    document?: string | null
+    phone?: string | null
+    email?: string | null
+    defaultMarkupPercent?: number
+    notes?: string | null
+  }
+) {
+  await api.put(`partners/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    json: data,
+  })
+}
+
+export async function deletePartner(token: string, id: string) {
+  await api.delete(`partners/${id}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+// --- NF-e XML Import ---
+
+export async function parseNfeXmlHttp(token: string, xmlContent: string) {
+  return api
+    .post('stock-movements/parse-nfe', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: { xmlContent },
+    })
+    .json<ParseNfeResponse>()
+}
+
+export async function importNfeXmlHttp(token: string, data: ImportNfePayload) {
+  return api
+    .post('stock-movements/import-nfe', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: data,
+    })
+    .json<{
+      movementId: string
+      code: string
+      supplierId: string
+      batchesCreated: number
+    }>()
+}
+
+// --- Stock Movements ---
+
 export async function getStockMovements(
   token: string,
   params?: {
     unitId?: string | null
     sectorId?: string | null
+    partnerId?: string | null
+    supplierId?: string | null
     type?: 'ENTRY' | 'EXIT' | null
+    operationKind?: StockOperationKind | null
     receiptStatus?: StockReceiptStatus | null
     startDate?: string | null
     endDate?: string | null
@@ -322,7 +688,10 @@ export async function getStockMovements(
   const searchParams: Record<string, string> = {}
   if (params?.unitId) searchParams.unitId = params.unitId
   if (params?.sectorId) searchParams.sectorId = params.sectorId
+  if (params?.partnerId) searchParams.partnerId = params.partnerId
+  if (params?.supplierId) searchParams.supplierId = params.supplierId
   if (params?.type) searchParams.type = params.type
+  if (params?.operationKind) searchParams.operationKind = params.operationKind
   if (params?.receiptStatus) searchParams.receiptStatus = params.receiptStatus
   if (params?.startDate) searchParams.startDate = params.startDate
   if (params?.endDate) searchParams.endDate = params.endDate
@@ -350,6 +719,8 @@ export interface CreateStockMovementPayload {
   unitId: string
   destinationUnitId?: string | null
   sectorId?: string | null
+  partnerId?: string | null
+  supplierId?: string | null
   requesterUserId?: string | null
   requesterThirdPartyId?: string | null
   requesterName?: string | null
@@ -360,6 +731,8 @@ export interface CreateStockMovementPayload {
     stockBatchId?: string | null
     quantity: number
     value: number
+    markupPercent?: number | null
+    saleUnitPrice?: number | null
     batchNumber?: string | null
     manufacturedAt?: string | null
     expirationDate?: string | null

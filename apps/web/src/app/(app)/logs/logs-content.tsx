@@ -148,6 +148,10 @@ export function LogsContent({
         return 'Movimentação de Estoque'
       case 'STOCK_REQUESTER':
         return 'Solicitante de Estoque'
+      case 'SUPPLIER':
+        return 'Fornecedor'
+      case 'PARTNER':
+        return 'Conveniado'
       case 'CASH_CLOSURE':
         return 'Fechamento de Caixa'
       case 'COLLECTION':
@@ -245,6 +249,8 @@ export function LogsContent({
               <option value="TRANSACTION">Movimentações (Legado)</option>
               <option value="STOCK_MOVEMENT">Movimentação de Estoque</option>
               <option value="STOCK_REQUESTER">Solicitante de Estoque</option>
+              <option value="SUPPLIER">Fornecedor</option>
+              <option value="PARTNER">Conveniado</option>
               <option value="CASH_CLOSURE">Fechamento de Caixa</option>
               <option value="COLLECTION">Recoletas</option>
               <option value="AUTH">Autenticação</option>

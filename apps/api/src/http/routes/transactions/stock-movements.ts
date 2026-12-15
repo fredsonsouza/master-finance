@@ -32,6 +32,9 @@ const movementLineResponseSchema = z.object({
   type: z.enum(['ENTRY', 'EXIT']),
   quantity: z.number().int(),
   value: z.number(),
+  unitCost: z.number().nullable(),
+  markupPercent: z.number().nullable(),
+  saleUnitPrice: z.number().nullable(),
   totalValue: z.number(),
   expiredOverrideConfirmed: z.boolean(),
   expiredOverrideReason: z.string().nullable(),
@@ -87,6 +90,23 @@ const movementResponseSchema = z.object({
       name: z.string(),
     })
     .nullable(),
+  supplier: z
+    .object({
+      id: z.string().uuid(),
+      cnpj: z.string(),
+      legalName: z.string(),
+      tradeName: z.string().nullable(),
+    })
+    .nullable(),
+  partner: z
+    .object({
+      id: z.string().uuid(),
+      name: z.string(),
+      defaultMarkupPercent: z.number(),
+    })
+    .nullable(),
+  invoiceNumber: z.string().nullable(),
+  nfeAccessKey: z.string().nullable(),
   operatorUser: z.object({
     id: z.string().uuid(),
     name: z.string(),
@@ -137,7 +157,18 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
           querystring: z.object({
             unitId: z.string().uuid().optional(),
             sectorId: z.string().uuid().optional(),
+            partnerId: z.string().uuid().optional(),
+            supplierId: z.string().uuid().optional(),
             type: z.enum(['ENTRY', 'EXIT']).optional(),
+            operationKind: z
+              .enum([
+                'ENTRY_MANUAL',
+                'ENTRY_XML',
+                'EXIT_INTERNAL',
+                'EXIT_SALE',
+                'TRANSFER',
+              ])
+              .optional(),
             receiptStatus: z.enum(['PENDING', 'CONFIRMED']).optional(),
             startDate: z.string().optional(),
             endDate: z.string().optional(),
@@ -181,7 +212,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         let { unitId } = request.query
         const {
           sectorId,
+          partnerId,
+          supplierId,
           type,
+          operationKind,
           receiptStatus,
           startDate,
           endDate,
@@ -203,7 +237,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         const where: any = {
           ...(unitId ? { unitId } : {}),
           ...(sectorId ? { sectorId } : {}),
+          ...(partnerId ? { partnerId } : {}),
+          ...(supplierId ? { supplierId } : {}),
           ...(type ? { type } : {}),
+          ...(operationKind ? { operationKind } : {}),
           ...(receiptStatus ? { receiptStatus } : {}),
         }
 
@@ -229,10 +266,20 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
           const term = search.trim()
           where.OR = [
             { code: { contains: term, mode: 'insensitive' } },
+            { invoiceNumber: { contains: term, mode: 'insensitive' } },
             { requesterName: { contains: term, mode: 'insensitive' } },
             { notes: { contains: term, mode: 'insensitive' } },
             { sector: { name: { contains: term, mode: 'insensitive' } } },
             { unit: { name: { contains: term, mode: 'insensitive' } } },
+            {
+              supplier: {
+                OR: [
+                  { legalName: { contains: term, mode: 'insensitive' } },
+                  { tradeName: { contains: term, mode: 'insensitive' } },
+                ],
+              },
+            },
+            { partner: { name: { contains: term, mode: 'insensitive' } } },
             {
               transactions: {
                 some: {
@@ -266,6 +313,21 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
               unit: { select: { id: true, name: true } },
               destinationUnit: { select: { id: true, name: true } },
               sector: { select: { id: true, name: true } },
+              supplier: {
+                select: {
+                  id: true,
+                  cnpj: true,
+                  legalName: true,
+                  tradeName: true,
+                },
+              },
+              partner: {
+                select: {
+                  id: true,
+                  name: true,
+                  defaultMarkupPercent: true,
+                },
+              },
               operatorUser: { select: { id: true, name: true } },
               requesterUser: { select: { id: true, name: true } },
               requesterThirdParty: {
@@ -302,6 +364,9 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             type: tx.type,
             quantity: tx.quantity,
             value: tx.value,
+            unitCost: tx.unitCost ?? tx.stockBatch?.unitCost ?? null,
+            markupPercent: tx.markupPercent ?? null,
+            saleUnitPrice: tx.saleUnitPrice ?? null,
             totalValue: Number((tx.value * tx.quantity).toFixed(2)),
             expiredOverrideConfirmed: tx.expiredOverrideConfirmed,
             expiredOverrideReason: tx.expiredOverrideReason,
@@ -325,6 +390,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             unit: m.unit,
             destinationUnit: m.destinationUnit,
             sector: m.sector,
+            supplier: m.supplier,
+            partner: m.partner,
+            invoiceNumber: m.invoiceNumber,
+            nfeAccessKey: m.nfeAccessKey,
             operatorUser: m.operatorUser,
             requesterName:
               m.requesterName ||
@@ -384,6 +453,8 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             unitId: z.string().uuid(),
             destinationUnitId: z.string().uuid().nullable().optional(),
             sectorId: z.string().uuid().nullable().optional(),
+            partnerId: z.string().uuid().nullable().optional(),
+            supplierId: z.string().uuid().nullable().optional(),
             requesterUserId: z.string().uuid().nullable().optional(),
             requesterThirdPartyId: z.string().uuid().nullable().optional(),
             requesterName: z.string().nullable().optional(),
@@ -396,6 +467,13 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                   stockBatchId: z.string().uuid().nullable().optional(),
                   quantity: z.number().int().positive(),
                   value: z.number().nonnegative(),
+                  markupPercent: z
+                    .number()
+                    .min(0)
+                    .max(1000)
+                    .nullable()
+                    .optional(),
+                  saleUnitPrice: z.number().nonnegative().nullable().optional(),
                   batchNumber: z.string().nullable().optional(),
                   manufacturedAt: z.string().nullable().optional(),
                   expirationDate: z.string().nullable().optional(),
@@ -439,6 +517,8 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
           unitId,
           destinationUnitId,
           sectorId,
+          partnerId,
+          supplierId,
           requesterUserId,
           requesterThirdPartyId,
           requesterName,
@@ -462,6 +542,45 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         const resolvedOperationKind =
           operationKind ?? (type === 'ENTRY' ? 'ENTRY_MANUAL' : 'EXIT_INTERNAL')
 
+        if (resolvedOperationKind === 'TRANSFER') {
+          if (!destinationUnitId) {
+            throw new BadRequestError(
+              'Selecione a unidade de destino para realizar uma transferência.'
+            )
+          }
+          if (destinationUnitId === unitId) {
+            throw new BadRequestError(
+              'A unidade de destino deve ser diferente da unidade de origem.'
+            )
+          }
+          const destUnit = await prisma.unit.findUnique({
+            where: { id: destinationUnitId },
+          })
+          if (!destUnit) {
+            throw new BadRequestError('Unidade de destino não encontrada.')
+          }
+        }
+
+        let partnerRecord: {
+          id: string
+          name: string
+          defaultMarkupPercent: number
+        } | null = null
+        if (resolvedOperationKind === 'EXIT_SALE') {
+          if (!partnerId) {
+            throw new BadRequestError(
+              'Selecione o conveniado para registrar uma venda/repasse.'
+            )
+          }
+          partnerRecord = await prisma.partner.findUnique({
+            where: { id: partnerId },
+            select: { id: true, name: true, defaultMarkupPercent: true },
+          })
+          if (!partnerRecord) {
+            throw new BadRequestError('Conveniado não encontrado.')
+          }
+        }
+
         const batchId = randomUUID()
         const year = date.getUTCFullYear()
         const monthString = `${year}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
@@ -469,7 +588,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         const now = new Date()
 
         const result = await prisma.$transaction(async (tx) => {
-          // Resolve sector: ENTRY goes to 'Estoque', EXIT requires sector
+          // Resolve sector: ENTRY -> 'Estoque', EXIT_SALE -> optional/default 'Venda / Conveniado', TRANSFER -> optional/default 'Transferência', EXIT_INTERNAL -> required
           let finalSectorId: string | null = null
           let sectorName = 'Estoque'
 
@@ -484,6 +603,35 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             }
             finalSectorId = estoqueSector.id
             sectorName = estoqueSector.name
+          } else if (
+            resolvedOperationKind === 'EXIT_SALE' ||
+            resolvedOperationKind === 'TRANSFER'
+          ) {
+            if (sectorId) {
+              const sector = await tx.sector.findUnique({
+                where: { id: sectorId },
+              })
+              if (!sector) {
+                throw new BadRequestError('Setor de destino não encontrado.')
+              }
+              finalSectorId = sector.id
+              sectorName = sector.name
+            } else {
+              const fallbackName =
+                resolvedOperationKind === 'EXIT_SALE'
+                  ? 'Venda / Conveniado'
+                  : 'Transferência entre Unidades'
+              let autoSector = await tx.sector.findFirst({
+                where: { name: { equals: fallbackName, mode: 'insensitive' } },
+              })
+              if (!autoSector) {
+                autoSector = await tx.sector.create({
+                  data: { name: fallbackName },
+                })
+              }
+              finalSectorId = autoSector.id
+              sectorName = autoSector.name
+            }
           } else {
             if (!sectorId) {
               throw new BadRequestError(
@@ -554,6 +702,8 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
               unitId,
               destinationUnitId: destinationUnitId || null,
               sectorId: finalSectorId,
+              supplierId: supplierId || null,
+              partnerId: partnerRecord?.id || null,
               operatorUserId: currentUserId,
               requesterUserId: requesterUserId || null,
               requesterThirdPartyId: requesterThirdPartyId || null,
@@ -684,14 +834,57 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                   },
                 })
 
-                const unitCost = line.value > 0 ? line.value : batch.unitCost
+                const baseLotCost =
+                  batch.unitCost > 0 ? batch.unitCost : line.value
+                let finalTxValue = line.value > 0 ? line.value : batch.unitCost
+                let appliedMarkup: number | null = null
+                let computedSalePrice: number | null = null
+
+                if (resolvedOperationKind === 'EXIT_SALE') {
+                  appliedMarkup =
+                    line.markupPercent ??
+                    partnerRecord?.defaultMarkupPercent ??
+                    0
+                  computedSalePrice =
+                    line.saleUnitPrice !== null &&
+                    line.saleUnitPrice !== undefined &&
+                    line.saleUnitPrice > 0
+                      ? Number(line.saleUnitPrice.toFixed(4))
+                      : Number(
+                          (baseLotCost * (1 + appliedMarkup / 100)).toFixed(4)
+                        )
+                  finalTxValue = computedSalePrice
+                }
+
+                let destBatchId: string | null = null
+                if (resolvedOperationKind === 'TRANSFER' && destinationUnitId) {
+                  const destBatch = await tx.stockBatch.create({
+                    data: {
+                      variantId: variant.id,
+                      unitId: destinationUnitId,
+                      supplierId: batch.supplierId ?? null,
+                      nfeAccessKey: batch.nfeAccessKey ?? null,
+                      batchNumber: batch.batchNumber,
+                      manufacturedAt: batch.manufacturedAt,
+                      expirationDate: batch.expirationDate,
+                      unitCost: baseLotCost,
+                      initialQuantity: line.quantity,
+                      currentQuantity: line.quantity,
+                      notes: `Transferência ${code} de ${unit.name}`,
+                    },
+                  })
+                  destBatchId = destBatch.id
+                }
 
                 await tx.transaction.create({
                   data: {
                     type: 'EXIT',
                     date,
                     month: monthString,
-                    value: unitCost,
+                    value: finalTxValue,
+                    unitCost: baseLotCost,
+                    markupPercent: appliedMarkup,
+                    saleUnitPrice: computedSalePrice,
                     quantity: line.quantity,
                     itemId: parentItem.id,
                     unitId,
@@ -701,6 +894,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                     movementId: movement.id,
                     variantId: variant.id,
                     stockBatchId: batch.id,
+                    destinationStockBatchId: destBatchId,
                     expiredOverrideConfirmed:
                       expInfo.status === 'EXPIRED' &&
                       Boolean(line.expiredOverrideConfirmed),
@@ -769,12 +963,61 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                     data: { currentQuantity: { decrement: takeQty } },
                   })
 
+                  const baseLotCost =
+                    batch.unitCost > 0 ? batch.unitCost : line.value
+                  let finalTxValue =
+                    line.value > 0 ? line.value : batch.unitCost
+                  let appliedMarkup: number | null = null
+                  let computedSalePrice: number | null = null
+
+                  if (resolvedOperationKind === 'EXIT_SALE') {
+                    appliedMarkup =
+                      line.markupPercent ??
+                      partnerRecord?.defaultMarkupPercent ??
+                      0
+                    computedSalePrice =
+                      line.saleUnitPrice !== null &&
+                      line.saleUnitPrice !== undefined &&
+                      line.saleUnitPrice > 0
+                        ? Number(line.saleUnitPrice.toFixed(4))
+                        : Number(
+                            (baseLotCost * (1 + appliedMarkup / 100)).toFixed(4)
+                          )
+                    finalTxValue = computedSalePrice
+                  }
+
+                  let destBatchId: string | null = null
+                  if (
+                    resolvedOperationKind === 'TRANSFER' &&
+                    destinationUnitId
+                  ) {
+                    const destBatch = await tx.stockBatch.create({
+                      data: {
+                        variantId: variant.id,
+                        unitId: destinationUnitId,
+                        supplierId: batch.supplierId ?? null,
+                        nfeAccessKey: batch.nfeAccessKey ?? null,
+                        batchNumber: batch.batchNumber,
+                        manufacturedAt: batch.manufacturedAt,
+                        expirationDate: batch.expirationDate,
+                        unitCost: baseLotCost,
+                        initialQuantity: takeQty,
+                        currentQuantity: takeQty,
+                        notes: `Transferência ${code} de ${unit.name}`,
+                      },
+                    })
+                    destBatchId = destBatch.id
+                  }
+
                   await tx.transaction.create({
                     data: {
                       type: 'EXIT',
                       date,
                       month: monthString,
-                      value: line.value > 0 ? line.value : batch.unitCost,
+                      value: finalTxValue,
+                      unitCost: baseLotCost,
+                      markupPercent: appliedMarkup,
+                      saleUnitPrice: computedSalePrice,
                       quantity: takeQty,
                       itemId: parentItem.id,
                       unitId,
@@ -784,6 +1027,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                       movementId: movement.id,
                       variantId: variant.id,
                       stockBatchId: batch.id,
+                      destinationStockBatchId: destBatchId,
                       expiredOverrideConfirmed:
                         expInfo.status === 'EXPIRED' &&
                         Boolean(line.expiredOverrideConfirmed),
@@ -976,6 +1220,27 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                 data: { currentQuantity: { decrement: line.quantity } },
               })
             } else {
+              // If this was a TRANSFER, verify destination lot hasn't been consumed yet and reverse it
+              if (
+                movement.operationKind === 'TRANSFER' &&
+                line.destinationStockBatchId
+              ) {
+                const destBatch = await tx.stockBatch.findUnique({
+                  where: { id: line.destinationStockBatchId },
+                })
+                if (destBatch) {
+                  if (destBatch.currentQuantity < line.quantity) {
+                    throw new BadRequestError(
+                      `Não é possível estornar a transferência ${movement.code}: o lote já foi parcialmente consumido na unidade de destino.`
+                    )
+                  }
+                  await tx.stockBatch.update({
+                    where: { id: destBatch.id },
+                    data: { currentQuantity: { decrement: line.quantity } },
+                  })
+                }
+              }
+
               await tx.stockBatch.update({
                 where: { id: line.stockBatchId },
                 data: { currentQuantity: { increment: line.quantity } },

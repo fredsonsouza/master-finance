@@ -3,12 +3,15 @@
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import type { Category } from '@/http/get-categories'
 import type { Item } from '@/http/get-items'
 import type { Sector } from '@/http/get-sectors'
 import type { Unit } from '@/http/get-units'
 import type {
+  PartnerSummary,
   StockMovement,
   StockMovementPagination,
+  StockOperationKind,
   StockReceiptStatus,
   StockRequesterInternalUser,
   StockRequesterThirdParty,
@@ -16,6 +19,7 @@ import type {
 import {
   AlertTriangle,
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
@@ -23,12 +27,15 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  FileCode2,
+  Handshake,
   Loader2,
   Printer,
   Search,
   Trash2,
   X,
 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { Fragment, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -37,16 +44,19 @@ import {
   fetchStockMovementsAction,
 } from './actions'
 import { CreateStockMovementDialog } from './create-stock-movement-dialog'
+import { ImportNfeDialog } from './import-nfe-dialog'
 import { StockReceiptDialog } from './stock-receipt-dialog'
 
 interface Props {
   initialMovements: StockMovement[]
   initialPagination: StockMovementPagination
   items: Item[]
+  categories: Category[]
   sectors: Sector[]
   units: Unit[]
   initialThirdParties: StockRequesterThirdParty[]
   initialInternalUsers: StockRequesterInternalUser[]
+  initialPartners: PartnerSummary[]
 }
 
 function formatBRL(val: number) {
@@ -63,15 +73,58 @@ function formatDateBr(iso: string | null) {
   return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' })
 }
 
+function renderOperationBadge(mov: StockMovement) {
+  switch (mov.operationKind) {
+    case 'ENTRY_XML':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-bold">
+          <FileCode2 className="h-3 w-3" />
+          NF-e XML
+        </span>
+      )
+    case 'ENTRY_MANUAL':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-bold">
+          <ArrowDownLeft className="h-3 w-3" />
+          ENTRADA
+        </span>
+      )
+    case 'EXIT_SALE':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 px-2 py-0.5 text-[10px] font-bold">
+          <Handshake className="h-3 w-3" />
+          VENDA
+        </span>
+      )
+    case 'TRANSFER':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-bold">
+          <ArrowLeftRight className="h-3 w-3" />
+          TRANSF.
+        </span>
+      )
+    default:
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 px-2 py-0.5 text-[10px] font-bold">
+          <ArrowUpRight className="h-3 w-3" />
+          SAÍDA
+        </span>
+      )
+  }
+}
+
 export function TransactionsContent({
   initialMovements,
   initialPagination,
   items,
+  categories,
   sectors,
   units,
   initialThirdParties,
   initialInternalUsers,
+  initialPartners,
 }: Props) {
+  const router = useRouter()
   const [movements, setMovements] = useState<StockMovement[]>(initialMovements)
   const [pagination, setPagination] =
     useState<StockMovementPagination>(initialPagination)
@@ -81,7 +134,9 @@ export function TransactionsContent({
   const [activeSearch, setActiveSearch] = useState('')
   const [unitId, setUnitId] = useState('')
   const [sectorId, setSectorId] = useState('')
-  const [typeFilter, setTypeFilter] = useState<'' | 'ENTRY' | 'EXIT'>('')
+  const [operationFilter, setOperationFilter] = useState<
+    '' | StockOperationKind
+  >('')
   const [receiptFilter, setReceiptFilter] = useState<'' | StockReceiptStatus>(
     ''
   )
@@ -102,7 +157,7 @@ export function TransactionsContent({
       search?: string
       unitId?: string
       sectorId?: string
-      type?: '' | 'ENTRY' | 'EXIT'
+      operationKind?: '' | StockOperationKind
       receiptStatus?: '' | StockReceiptStatus
       startDate?: string
       endDate?: string
@@ -112,7 +167,7 @@ export function TransactionsContent({
     const s = overrides?.search ?? activeSearch
     const u = overrides?.unitId ?? unitId
     const sec = overrides?.sectorId ?? sectorId
-    const t = overrides?.type ?? typeFilter
+    const op = overrides?.operationKind ?? operationFilter
     const r = overrides?.receiptStatus ?? receiptFilter
     const sd = overrides?.startDate ?? startDate
     const ed = overrides?.endDate ?? endDate
@@ -123,7 +178,7 @@ export function TransactionsContent({
       search: s || undefined,
       unitId: u || undefined,
       sectorId: sec || undefined,
-      type: t || undefined,
+      operationKind: op || undefined,
       receiptStatus: r || undefined,
       startDate: sd || undefined,
       endDate: ed || undefined,
@@ -152,7 +207,7 @@ export function TransactionsContent({
     setActiveSearch('')
     setUnitId('')
     setSectorId('')
-    setTypeFilter('')
+    setOperationFilter('')
     setReceiptFilter('')
     setStartDate('')
     setEndDate('')
@@ -160,7 +215,7 @@ export function TransactionsContent({
       search: '',
       unitId: '',
       sectorId: '',
-      type: '',
+      operationKind: '',
       receiptStatus: '',
       startDate: '',
       endDate: '',
@@ -219,12 +274,17 @@ export function TransactionsContent({
     }
   }
 
+  async function handleNfeImported() {
+    await loadPage(1)
+    router.refresh()
+  }
+
   const hasActiveFilters = Boolean(
     activeSearch ||
       searchInput ||
       unitId ||
       sectorId ||
-      typeFilter ||
+      operationFilter ||
       receiptFilter ||
       startDate ||
       endDate
@@ -239,19 +299,28 @@ export function TransactionsContent({
             Movimentações de Estoque
           </h1>
           <p className="text-on-surface-variant">
-            Histórico agrupado por código único (ENT/SAI), controle FEFO por
-            lote/validade e comprovantes internos.
+            Histórico agrupado (ENT/SAI/VND/TRF), importação NF-e XML, controle
+            FEFO por lote e comprovantes internos.
           </p>
         </div>
 
-        <CreateStockMovementDialog
-          items={items}
-          sectors={sectors}
-          units={units}
-          initialThirdParties={initialThirdParties}
-          initialInternalUsers={initialInternalUsers}
-          onCreated={handleMovementCreated}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <ImportNfeDialog
+            items={items}
+            categories={categories}
+            units={units}
+            onImported={handleNfeImported}
+          />
+          <CreateStockMovementDialog
+            items={items}
+            sectors={sectors}
+            units={units}
+            initialThirdParties={initialThirdParties}
+            initialInternalUsers={initialInternalUsers}
+            initialPartners={initialPartners}
+            onCreated={handleMovementCreated}
+          />
+        </div>
       </div>
 
       {/* Filters Card */}
@@ -266,7 +335,7 @@ export function TransactionsContent({
               <Input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Buscar por código (SAI-2026...), produto, marca, lote, solicitante ou setor..."
+                placeholder="Buscar por código, NF, fornecedor, conveniado, produto, marca, lote ou solicitante..."
                 className="pl-9 h-9 text-xs bg-surface-container-lowest"
               />
               {searchInput && (
@@ -316,17 +385,20 @@ export function TransactionsContent({
               </select>
 
               <select
-                value={typeFilter}
+                value={operationFilter}
                 onChange={(e) => {
-                  const val = e.target.value as '' | 'ENTRY' | 'EXIT'
-                  setTypeFilter(val)
-                  loadPage(1, { type: val })
+                  const val = e.target.value as '' | StockOperationKind
+                  setOperationFilter(val)
+                  loadPage(1, { operationKind: val })
                 }}
                 className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
               >
-                <option value="">Entradas e Saídas</option>
-                <option value="ENTRY">Somente Entradas</option>
-                <option value="EXIT">Somente Saídas</option>
+                <option value="">Todas as Modalidades</option>
+                <option value="ENTRY_XML">Entrada via NF-e XML</option>
+                <option value="ENTRY_MANUAL">Entrada Manual</option>
+                <option value="EXIT_INTERNAL">Saída Interna</option>
+                <option value="EXIT_SALE">Venda / Conveniado</option>
+                <option value="TRANSFER">Transferência</option>
               </select>
 
               <select
@@ -447,13 +519,15 @@ export function TransactionsContent({
                   <thead className="bg-surface-container-highest text-on-surface uppercase">
                     <tr>
                       <th className="w-8 px-3 py-3" />
-                      <th className="px-3 py-3 font-semibold">Código / Tipo</th>
+                      <th className="px-3 py-3 font-semibold">
+                        Código / Modalidade
+                      </th>
                       <th className="px-3 py-3 font-semibold">Data</th>
                       <th className="px-3 py-3 font-semibold">
-                        Unidade / Setor
+                        Origem / Destino
                       </th>
                       <th className="px-3 py-3 font-semibold">
-                        Solicitante / Operador
+                        Parte / Solicitante
                       </th>
                       <th className="px-3 py-3 text-right font-semibold">
                         Itens / Valor
@@ -468,6 +542,7 @@ export function TransactionsContent({
                     {movements.map((mov) => {
                       const isExpanded = Boolean(expandedIds[mov.id])
                       const isEntry = mov.type === 'ENTRY'
+                      const isSale = mov.operationKind === 'EXIT_SALE'
                       const hasExpiredOverride = mov.items.some(
                         (i) => i.expiredOverrideConfirmed
                       )
@@ -496,20 +571,7 @@ export function TransactionsContent({
 
                             <td className="px-3 py-3 whitespace-nowrap">
                               <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                    isEntry
-                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
-                                  }`}
-                                >
-                                  {isEntry ? (
-                                    <ArrowDownLeft className="h-3 w-3" />
-                                  ) : (
-                                    <ArrowUpRight className="h-3 w-3" />
-                                  )}
-                                  {isEntry ? 'ENTRADA' : 'SAÍDA'}
-                                </span>
+                                {renderOperationBadge(mov)}
                                 <button
                                   type="button"
                                   onClick={() => toggleExpand(mov.id)}
@@ -526,6 +588,11 @@ export function TransactionsContent({
                                   </span>
                                 )}
                               </div>
+                              {mov.invoiceNumber && (
+                                <div className="text-[10px] text-on-surface-variant font-mono mt-0.5">
+                                  NF-e nº {mov.invoiceNumber}
+                                </div>
+                              )}
                             </td>
 
                             <td className="px-3 py-3 whitespace-nowrap text-on-surface-variant">
@@ -535,9 +602,19 @@ export function TransactionsContent({
                             <td className="px-3 py-3">
                               <div className="font-semibold text-on-surface">
                                 {mov.unit.name}
+                                {mov.destinationUnit && (
+                                  <span className="text-amber-700 dark:text-amber-400">
+                                    {' '}
+                                    → {mov.destinationUnit.name}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-on-surface-variant">
-                                Setor: {mov.sector?.name || 'Estoque'}
+                                {mov.partner
+                                  ? `Conveniado: ${mov.partner.name}`
+                                  : mov.supplier
+                                    ? `Fornecedor: ${mov.supplier.tradeName || mov.supplier.legalName}`
+                                    : `Setor: ${mov.sector?.name || 'Estoque'}`}
                               </div>
                             </td>
 
@@ -656,7 +733,9 @@ export function TransactionsContent({
                                           Qtd
                                         </th>
                                         <th className="px-3 py-2 text-right font-semibold">
-                                          Custo Unit.
+                                          {isSale
+                                            ? 'Custo Lote / %'
+                                            : 'Custo Unit.'}
                                         </th>
                                         <th className="px-3 py-2 text-right font-semibold">
                                           Subtotal
@@ -697,7 +776,22 @@ export function TransactionsContent({
                                             {line.item.unitOfMeasure}
                                           </td>
                                           <td className="px-3 py-2 text-right">
-                                            {formatBRL(line.value)}
+                                            {isSale &&
+                                            line.unitCost !== null ? (
+                                              <div>
+                                                <span>
+                                                  {formatBRL(line.unitCost)}
+                                                </span>
+                                                {line.markupPercent !==
+                                                  null && (
+                                                  <span className="ml-1 text-indigo-600 font-semibold">
+                                                    (+{line.markupPercent}%)
+                                                  </span>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              formatBRL(line.value)
+                                            )}
                                           </td>
                                           <td className="px-3 py-2 text-right font-semibold text-primary">
                                             {formatBRL(line.totalValue)}

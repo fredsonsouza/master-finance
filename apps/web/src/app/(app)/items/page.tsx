@@ -3,6 +3,12 @@ import { type Category, getCategories } from '@/http/get-categories'
 import { type Item, getItems } from '@/http/get-items'
 import { type Unit, getUnits } from '@/http/get-units'
 import {
+  type PartnerSummary,
+  type SupplierSummary,
+  getPartners,
+  getSuppliers,
+} from '@/http/stock-inventory'
+import {
   getDefaultHomeRoute,
   hasAnyPermission,
   hasPermission,
@@ -13,9 +19,9 @@ import { CreateItemDialog } from './create-item-dialog'
 import { ItemsContent } from './items-content'
 
 export const metadata: Metadata = {
-  title: 'Catálogo de Itens - Master Admin',
+  title: 'Catálogo, Fornecedores e Conveniados - Master Admin',
   description:
-    'Gerencie os itens pai, marcas/sub-itens, códigos EAN e lotes FEFO do catálogo.',
+    'Gerencie itens pai, marcas/sub-itens, lotes FEFO, fornecedores (CNPJ) e conveniados.',
 }
 
 export default async function ItemsPage() {
@@ -32,34 +38,41 @@ export default async function ItemsPage() {
   let pagination = { page: 1, perPage: 20, totalCount: 0, totalPages: 1 }
   let categories: Category[] = []
   let units: Unit[] = []
+  let suppliers: SupplierSummary[] = []
+  let partners: PartnerSummary[] = []
 
   try {
-    const [itemsRes, categoriesRes, unitsRes] = await Promise.all([
-      getItems(token, { page: 1, perPage: 20 }).catch(() => ({
-        items: [],
-        pagination: { page: 1, perPage: 20, totalCount: 0, totalPages: 1 },
-      })),
-      getCategories(token).catch(() => ({ categories: [] })),
-      hasAllUnits
-        ? getUnits(token).catch(() => ({ units: [] }))
-        : Promise.resolve({
-            units: user.unit
-              ? [
-                  {
-                    id: user.unit.id,
-                    name: user.unit.name,
-                    createdAt: '',
-                    updatedAt: '',
-                  },
-                ]
-              : [],
-          }),
-    ])
+    const [itemsRes, categoriesRes, unitsRes, suppliersRes, partnersRes] =
+      await Promise.all([
+        getItems(token, { page: 1, perPage: 20 }).catch(() => ({
+          items: [],
+          pagination: { page: 1, perPage: 20, totalCount: 0, totalPages: 1 },
+        })),
+        getCategories(token).catch(() => ({ categories: [] })),
+        hasAllUnits
+          ? getUnits(token).catch(() => ({ units: [] }))
+          : Promise.resolve({
+              units: user.unit
+                ? [
+                    {
+                      id: user.unit.id,
+                      name: user.unit.name,
+                      createdAt: '',
+                      updatedAt: '',
+                    },
+                  ]
+                : [],
+            }),
+        getSuppliers(token).catch(() => ({ suppliers: [] })),
+        getPartners(token).catch(() => ({ partners: [] })),
+      ])
 
     items = itemsRes.items
     pagination = itemsRes.pagination
     categories = categoriesRes.categories
     units = unitsRes.units
+    suppliers = suppliersRes.suppliers
+    partners = partnersRes.partners
   } catch (err) {
     console.error('Error loading items page data:', err)
   }
@@ -69,11 +82,11 @@ export default async function ItemsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-primary text-3xl font-bold">
-            Catálogo
+            Catálogo & Cadastros do Estoque
           </h1>
           <p className="text-on-surface-variant">
-            Gerencie itens pai, marcas/sub-itens (EAN/SKU), parâmetros de
-            estoque e lotes FEFO.
+            Gerencie itens pai, marcas/sub-itens, lotes FEFO, fornecedores
+            (CNPJ) e conveniados.
           </p>
         </div>
         {canManage && <CreateItemDialog categories={categories} />}
@@ -84,6 +97,8 @@ export default async function ItemsPage() {
         initialPagination={pagination}
         categories={categories}
         units={units}
+        initialSuppliers={suppliers}
+        initialPartners={partners}
         canManage={canManage}
       />
     </div>

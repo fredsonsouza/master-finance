@@ -6,9 +6,18 @@ import { createItem } from '@/http/create-item'
 import { getItems } from '@/http/get-items'
 import {
   createItemVariant,
+  createPartner,
+  createSupplier,
   deleteItemVariant,
+  deletePartner,
+  deleteSupplier,
   getItemBatches,
+  getPartners,
+  getSupplierItems,
+  getSuppliers,
   updateItemVariant,
+  updatePartner,
+  updateSupplier,
 } from '@/http/stock-inventory'
 import { updateItem } from '@/http/update-item'
 import { revalidatePath } from 'next/cache'
@@ -276,5 +285,198 @@ export async function deleteItemVariantAction(
       'Erro ao remover marca/sub-item.'
     )
     return { success: false, message: errorMessage }
+  }
+}
+
+// --- Suppliers Actions ---
+
+export async function fetchSuppliersAction(search?: string | null) {
+  const { token } = await auth()
+  if (!token)
+    return { success: false, suppliers: [], message: 'Não autenticado' }
+
+  try {
+    const res = await getSuppliers(token, search)
+    return { success: true, suppliers: res.suppliers, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      suppliers: [],
+      message: await extractErrorMessage(err, 'Erro ao carregar fornecedores.'),
+    }
+  }
+}
+
+export async function createSupplierAction(body: {
+  cnpj: string
+  legalName: string
+  tradeName?: string | null
+  phone?: string | null
+  email?: string | null
+  city?: string | null
+  state?: string | null
+  notes?: string | null
+}) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await createSupplier(token, body)
+    revalidatePath('/items')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao cadastrar fornecedor.'),
+    }
+  }
+}
+
+export async function updateSupplierAction(
+  id: string,
+  body: {
+    legalName?: string
+    tradeName?: string | null
+    phone?: string | null
+    email?: string | null
+    city?: string | null
+    state?: string | null
+    notes?: string | null
+  }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await updateSupplier(token, id, body)
+    revalidatePath('/items')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao atualizar fornecedor.'),
+    }
+  }
+}
+
+export async function deleteSupplierAction(id: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await deleteSupplier(token, id)
+    revalidatePath('/items')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao remover fornecedor.'),
+    }
+  }
+}
+
+export async function fetchSupplierItemsAction(supplierId: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getSupplierItems(token, supplierId)
+    return { success: true, data, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      data: null,
+      message: await extractErrorMessage(
+        err,
+        'Erro ao carregar itens e compras do fornecedor.'
+      ),
+    }
+  }
+}
+
+// --- Partners (Conveniados) Actions ---
+
+export async function fetchPartnersAction(search?: string | null) {
+  const { token } = await auth()
+  if (!token)
+    return { success: false, partners: [], message: 'Não autenticado' }
+
+  try {
+    const res = await getPartners(token, search)
+    return { success: true, partners: res.partners, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      partners: [],
+      message: await extractErrorMessage(err, 'Erro ao carregar conveniados.'),
+    }
+  }
+}
+
+export async function createPartnerAction(body: {
+  name: string
+  document?: string | null
+  phone?: string | null
+  email?: string | null
+  defaultMarkupPercent: number
+  notes?: string | null
+}) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await createPartner(token, body)
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao cadastrar conveniado.'),
+    }
+  }
+}
+
+export async function updatePartnerAction(
+  id: string,
+  body: {
+    name?: string
+    document?: string | null
+    phone?: string | null
+    email?: string | null
+    defaultMarkupPercent?: number
+    notes?: string | null
+  }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await updatePartner(token, id, body)
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao atualizar conveniado.'),
+    }
+  }
+}
+
+export async function deletePartnerAction(id: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await deletePartner(token, id)
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao remover conveniado.'),
+    }
   }
 }

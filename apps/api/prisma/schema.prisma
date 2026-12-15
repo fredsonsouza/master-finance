@@ -178,8 +178,9 @@ model ItemVariant {
   ncm       String?
   active    Boolean @default(true)
 
-  batches      StockBatch[]
-  transactions Transaction[]
+  batches            StockBatch[]
+  transactions       Transaction[]
+  supplierProductMaps SupplierProductMap[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -198,6 +199,10 @@ model StockBatch {
   unitId String
   unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Restrict)
 
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  nfeAccessKey    String?
   batchNumber     String?
   manufacturedAt  DateTime?
   expirationDate  DateTime?
@@ -214,7 +219,72 @@ model StockBatch {
   @@index([variantId, unitId, expirationDate, batchNumber])
   @@index([unitId, currentQuantity])
   @@index([expirationDate])
+  @@index([supplierId])
   @@map("stock_batches")
+}
+
+model Supplier {
+  id        String  @id @default(uuid())
+  cnpj      String  @unique
+  legalName String
+  tradeName String?
+  phone     String?
+  email     String?
+  city      String?
+  state     String?
+  notes     String?
+  active    Boolean @default(true)
+
+  batches     StockBatch[]
+  movements   StockMovement[]
+  productMaps SupplierProductMap[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([legalName])
+  @@map("suppliers")
+}
+
+model SupplierProductMap {
+  id                  String   @id @default(uuid())
+  supplierId          String
+  supplier            Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  supplierProductCode String
+  supplierProductName String?
+  supplierUnit        String?
+
+  variantId String
+  variant   ItemVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  conversionFactor Float @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([supplierId, supplierProductCode])
+  @@index([variantId])
+  @@map("supplier_product_maps")
+}
+
+model Partner {
+  id                   String  @id @default(uuid())
+  name                 String
+  document             String?
+  phone                String?
+  email                String?
+  defaultMarkupPercent Float   @default(0)
+  notes                String?
+  active               Boolean @default(true)
+
+  movements  StockMovement[]
+  requesters StockRequester[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+  @@map("partners")
 }
 
 model StockRequester {
@@ -228,12 +298,16 @@ model StockRequester {
   unitId String?
   unit   Unit?   @relation(fields: [unitId], references: [id], onDelete: SetNull)
 
+  partnerId String?
+  partner   Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+
   movements StockMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([unitId, active])
+  @@index([partnerId])
   @@map("stock_requesters")
 }
 
@@ -253,6 +327,15 @@ model StockMovement {
 
   sectorId String?
   sector   Sector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  partnerId String?
+  partner   Partner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
+
+  invoiceNumber String?
+  nfeAccessKey  String? @unique
 
   operatorUserId String
   operatorUser   User   @relation("StockMovementOperator", fields: [operatorUserId], references: [id], onDelete: Restrict)
@@ -281,6 +364,8 @@ model StockMovement {
   @@index([type, date(sort: Desc)])
   @@index([month, unitId])
   @@index([sectorId])
+  @@index([supplierId])
+  @@index([partnerId])
   @@map("stock_movements")
 }
 
@@ -314,6 +399,11 @@ model Transaction {
 
   stockBatchId String?
   stockBatch   StockBatch? @relation(fields: [stockBatchId], references: [id], onDelete: SetNull)
+
+  destinationStockBatchId String?
+  unitCost                Float?
+  markupPercent           Float?
+  saleUnitPrice           Float?
 
   expiredOverrideConfirmed Boolean @default(false)
   expiredOverrideReason    String?

@@ -169,9 +169,15 @@ export function StockReceiptDialog({
                   {movement.code}
                 </p>
                 <p className="text-[10px] text-zinc-600">
-                  {movement.type === 'ENTRY'
-                    ? 'ENTRADA DE ESTOQUE'
-                    : 'SAÍDA / REPASSE DE MATERIAIS'}
+                  {movement.operationKind === 'ENTRY_XML'
+                    ? `ENTRADA VIA NF-e ${movement.invoiceNumber ? `Nº ${movement.invoiceNumber}` : ''}`
+                    : movement.operationKind === 'EXIT_SALE'
+                      ? 'VENDA / REPASSE A CONVENIADO'
+                      : movement.operationKind === 'TRANSFER'
+                        ? 'TRANSFERÊNCIA ENTRE UNIDADES'
+                        : movement.type === 'ENTRY'
+                          ? 'ENTRADA DE ESTOQUE'
+                          : 'SAÍDA / REPASSE DE MATERIAIS'}
                 </p>
               </div>
             </div>
@@ -196,14 +202,35 @@ export function StockReceiptDialog({
               </div>
               <div>
                 <span className="text-zinc-500">Unidade:</span>{' '}
-                <strong className="text-zinc-900">{movement.unit.name}</strong>
-              </div>
-              <div>
-                <span className="text-zinc-500">Setor Destino:</span>{' '}
                 <strong className="text-zinc-900">
-                  {movement.sector?.name || 'Estoque'}
+                  {movement.unit.name}
+                  {movement.destinationUnit
+                    ? ` → ${movement.destinationUnit.name}`
+                    : ''}
                 </strong>
               </div>
+              {movement.partner ? (
+                <div>
+                  <span className="text-zinc-500">Conveniado:</span>{' '}
+                  <strong className="text-zinc-900">
+                    {movement.partner.name}
+                  </strong>
+                </div>
+              ) : movement.supplier ? (
+                <div>
+                  <span className="text-zinc-500">Fornecedor:</span>{' '}
+                  <strong className="text-zinc-900">
+                    {movement.supplier.tradeName || movement.supplier.legalName}
+                  </strong>
+                </div>
+              ) : (
+                <div>
+                  <span className="text-zinc-500">Setor Destino:</span>{' '}
+                  <strong className="text-zinc-900">
+                    {movement.sector?.name || 'Estoque'}
+                  </strong>
+                </div>
+              )}
               <div>
                 <span className="text-zinc-500">Operador Estoque:</span>{' '}
                 <strong className="text-zinc-900">

@@ -36,6 +36,7 @@ const txMock = {
   stockBatch: {
     create: vi.fn(),
     findFirst: vi.fn(),
+    findUnique: vi.fn(),
     findMany: vi.fn(),
     update: vi.fn(),
   },
@@ -53,6 +54,9 @@ vi.mock('@/lib/prisma', () => ({
       findUnique: vi.fn(),
     },
     unit: {
+      findUnique: vi.fn(),
+    },
+    partner: {
       findUnique: vi.fn(),
     },
     stockMovement: {
@@ -339,5 +343,177 @@ describe('Stock Movements Unit Tests (Phase 1)', () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.json().receiptStatus).toBe('CONFIRMED')
+  })
+
+  test('applies partner default markup % over specific lot unitCost on EXIT_SALE (VND code)', async () => {
+    const partnerId = '88888888-8888-4888-8888-888888888888'
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.unit.findUnique).mockResolvedValueOnce({
+      id: unitId,
+      name: 'Matriz',
+    } as any)
+    vi.mocked(prisma.partner.findUnique).mockResolvedValueOnce({
+      id: partnerId,
+      name: 'Clínica Conveniada A',
+      defaultMarkupPercent: 20,
+    } as any)
+    txMock.sector.findFirst.mockResolvedValueOnce({
+      id: sectorId,
+      name: 'Venda / Conveniado',
+    })
+    txMock.stockMovement.findFirst.mockResolvedValueOnce(null)
+    txMock.stockMovement.create.mockResolvedValueOnce({
+      id: movementId,
+      code: 'VND-2026-0001',
+    })
+    txMock.item.findMany.mockResolvedValueOnce([
+      {
+        id: itemId,
+        name: 'STA Coag Control',
+        variants: [{ id: variantId, brandName: 'Stago' }],
+      },
+    ])
+    txMock.stockBatch.findFirst.mockResolvedValueOnce({
+      id: batchId,
+      variantId,
+      unitId,
+      batchNumber: '275243',
+      expirationDate: new Date('2028-02-29T12:00:00.000Z'),
+      unitCost: 50,
+      currentQuantity: 10,
+    })
+    txMock.stockBatch.update.mockResolvedValueOnce({ id: batchId })
+    txMock.transaction.create.mockResolvedValueOnce({ id: 'tx-sale' })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/stock-movements',
+      payload: {
+        type: 'EXIT',
+        operationKind: 'EXIT_SALE',
+        date: '2026-12-15',
+        unitId,
+        partnerId,
+        items: [
+          {
+            itemId,
+            variantId,
+            stockBatchId: batchId,
+            quantity: 3,
+            value: 50,
+          },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(201)
+    expect(res.json().code).toBe('VND-2026-0001')
+    expect(txMock.transaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          value: 60, // 50 * 1.20
+          unitCost: 50,
+          markupPercent: 20,
+          saleUnitPrice: 60,
+          quantity: 3,
+        }),
+      })
+    )
+  })
+
+  test('transfers lot between units on TRANSFER (TRF code) creating mirror batch in destination unit', async () => {
+    const destUnitId = '99999999-9999-4999-8999-999999999999'
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.unit.findUnique)
+      .mockResolvedValueOnce({ id: unitId, name: 'Matriz' } as any)
+      .mockResolvedValueOnce({ id: destUnitId, name: 'Filial MHM' } as any)
+    txMock.sector.findFirst.mockResolvedValueOnce({
+      id: sectorId,
+      name: 'Transferência entre Unidades',
+    })
+    txMock.stockMovement.findFirst.mockResolvedValueOnce(null)
+    txMock.stockMovement.create.mockResolvedValueOnce({
+      id: movementId,
+      code: 'TRF-2026-0001',
+    })
+    txMock.item.findMany.mockResolvedValueOnce([
+      {
+        id: itemId,
+        name: 'Ribbon AR Misto',
+        variants: [{ id: variantId, brandName: 'Cabtec' }],
+      },
+    ])
+    txMock.stockBatch.findFirst.mockResolvedValueOnce({
+      id: batchId,
+      variantId,
+      unitId,
+      supplierId: null,
+      nfeAccessKey: null,
+      batchNumber: 'L-100',
+      manufacturedAt: null,
+      expirationDate: null,
+      unitCost: 12.49,
+      currentQuantity: 20,
+    })
+    txMock.stockBatch.update.mockResolvedValueOnce({ id: batchId })
+    txMock.stockBatch.create.mockResolvedValueOnce({
+      id: 'dest-batch-1',
+    })
+    txMock.transaction.create.mockResolvedValueOnce({ id: 'tx-trf' })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/stock-movements',
+      payload: {
+        type: 'EXIT',
+        operationKind: 'TRANSFER',
+        date: '2026-12-15',
+        unitId,
+        destinationUnitId: destUnitId,
+        items: [
+          {
+            itemId,
+            variantId,
+            stockBatchId: batchId,
+            quantity: 5,
+            value: 12.49,
+          },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(201)
+    expect(res.json().code).toBe('TRF-2026-0001')
+    expect(txMock.stockBatch.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          variantId,
+          unitId: destUnitId,
+          batchNumber: 'L-100',
+          unitCost: 12.49,
+          initialQuantity: 5,
+          currentQuantity: 5,
+        }),
+      })
+    )
+    expect(txMock.transaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          destinationStockBatchId: 'dest-batch-1',
+        }),
+      })
+    )
   })
 })
