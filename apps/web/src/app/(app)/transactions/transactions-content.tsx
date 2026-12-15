@@ -2,301 +2,748 @@
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import type { Item } from '@/http/get-items'
 import type { Sector } from '@/http/get-sectors'
-import type {
-  Transaction,
-  TransactionPagination,
-} from '@/http/get-transactions'
 import type { Unit } from '@/http/get-units'
+import type {
+  StockMovement,
+  StockMovementPagination,
+  StockReceiptStatus,
+  StockRequesterInternalUser,
+  StockRequesterThirdParty,
+} from '@/http/stock-inventory'
 import {
-  ArrowDownCircle,
-  ArrowUpCircle,
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Pencil,
-  RotateCw,
+  ChevronUp,
+  Clock,
+  Loader2,
+  Printer,
   Search,
   Trash2,
+  X,
 } from 'lucide-react'
-import { useEffect, useState, useTransition } from 'react'
+import { Fragment, useState } from 'react'
 import { toast } from 'sonner'
-import { deleteTransactionAction, fetchTransactionsAction } from './actions'
-import { UpdateTransactionDialog } from './update-transaction-dialog'
+import {
+  confirmStockMovementReceiptAction,
+  deleteStockMovementAction,
+  fetchStockMovementsAction,
+} from './actions'
+import { CreateStockMovementDialog } from './create-stock-movement-dialog'
+import { StockReceiptDialog } from './stock-receipt-dialog'
 
 interface Props {
-  initialTransactions: Transaction[]
-  initialPagination: TransactionPagination
+  initialMovements: StockMovement[]
+  initialPagination: StockMovementPagination
   items: Item[]
   sectors: Sector[]
-  units?: Unit[]
+  units: Unit[]
+  initialThirdParties: StockRequesterThirdParty[]
+  initialInternalUsers: StockRequesterInternalUser[]
+}
+
+function formatBRL(val: number) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(val)
+}
+
+function formatDateBr(iso: string | null) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' })
 }
 
 export function TransactionsContent({
-  initialTransactions,
+  initialMovements,
   initialPagination,
   items,
   sectors,
-  units = [],
+  units,
+  initialThirdParties,
+  initialInternalUsers,
 }: Props) {
-  const [transactions, setTransactions] =
-    useState<Transaction[]>(initialTransactions)
+  const [movements, setMovements] = useState<StockMovement[]>(initialMovements)
   const [pagination, setPagination] =
-    useState<TransactionPagination>(initialPagination)
-  const [search, setSearch] = useState('')
-  const [typeFilter, setTypeFilter] = useState<string>('ALL')
-  const [unitFilter, setUnitFilter] = useState<string>('ALL')
-  const [isLoading, startTransition] = useTransition()
+    useState<StockMovementPagination>(initialPagination)
 
-  // States for Edit/Delete actions
-  const [editingTx, setEditingTx] = useState<Transaction | null>(null)
-  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
+  // Filters
+  const [searchInput, setSearchInput] = useState('')
+  const [activeSearch, setActiveSearch] = useState('')
+  const [unitId, setUnitId] = useState('')
+  const [sectorId, setSectorId] = useState('')
+  const [typeFilter, setTypeFilter] = useState<'' | 'ENTRY' | 'EXIT'>('')
+  const [receiptFilter, setReceiptFilter] = useState<'' | StockReceiptStatus>(
+    ''
+  )
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
 
-  const hasUnitData = transactions.some((tx) => tx.unit)
+  const [isLoading, setIsLoading] = useState(false)
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [receiptMovement, setReceiptMovement] = useState<StockMovement | null>(
+    null
+  )
 
-  function loadTransactions(
-    page = 1,
-    overrides?: { unitId?: string; type?: string; search?: string }
+  async function loadPage(
+    page: number,
+    overrides?: {
+      search?: string
+      unitId?: string
+      sectorId?: string
+      type?: '' | 'ENTRY' | 'EXIT'
+      receiptStatus?: '' | StockReceiptStatus
+      startDate?: string
+      endDate?: string
+    }
   ) {
-    const activeUnitId =
-      overrides?.unitId !== undefined ? overrides.unitId : unitFilter
-    const activeType =
-      overrides?.type !== undefined ? overrides.type : typeFilter
-    const activeSearch =
-      overrides?.search !== undefined ? overrides.search : search
+    setIsLoading(true)
+    const s = overrides?.search ?? activeSearch
+    const u = overrides?.unitId ?? unitId
+    const sec = overrides?.sectorId ?? sectorId
+    const t = overrides?.type ?? typeFilter
+    const r = overrides?.receiptStatus ?? receiptFilter
+    const sd = overrides?.startDate ?? startDate
+    const ed = overrides?.endDate ?? endDate
 
-    startTransition(async () => {
-      const res = await fetchTransactionsAction({
-        page,
-        perPage: 20,
-        unitId: activeUnitId,
-        type: activeType,
-        search: activeSearch,
-      })
-      setTransactions(res.transactions)
+    const res = await fetchStockMovementsAction({
+      page,
+      perPage: pagination.perPage || 20,
+      search: s || undefined,
+      unitId: u || undefined,
+      sectorId: sec || undefined,
+      type: t || undefined,
+      receiptStatus: r || undefined,
+      startDate: sd || undefined,
+      endDate: ed || undefined,
+    })
+
+    if (res.success) {
+      setMovements(res.movements)
       setPagination(res.pagination)
+      setIsLoading(false)
+      return res.movements
+    }
+    toast.error(res.message || 'Erro ao carregar movimentações.')
+    setIsLoading(false)
+    return null
+  }
+
+  async function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const clean = searchInput.trim()
+    setActiveSearch(clean)
+    await loadPage(1, { search: clean })
+  }
+
+  async function handleClearFilters() {
+    setSearchInput('')
+    setActiveSearch('')
+    setUnitId('')
+    setSectorId('')
+    setTypeFilter('')
+    setReceiptFilter('')
+    setStartDate('')
+    setEndDate('')
+    await loadPage(1, {
+      search: '',
+      unitId: '',
+      sectorId: '',
+      type: '',
+      receiptStatus: '',
+      startDate: '',
+      endDate: '',
     })
   }
 
-  // Debounced server search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      loadTransactions(1, { search })
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [search])
-
-  function handleUnitChange(val: string) {
-    setUnitFilter(val)
-    loadTransactions(1, { unitId: val })
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  function handleTypeChange(val: string) {
-    setTypeFilter(val)
-    loadTransactions(1, { type: val })
-  }
-
-  async function confirmDelete() {
-    if (!deletingTx) return
-    setIsDeleting(true)
-    const result = await deleteTransactionAction(deletingTx.id)
-    if (result.success) {
-      toast.success('Transação excluída com sucesso!')
-      setDeletingTx(null)
-      loadTransactions(pagination.page)
+  async function handleConfirmReceipt(movement: StockMovement) {
+    setConfirmingId(movement.id)
+    const res = await confirmStockMovementReceiptAction(movement.id)
+    setConfirmingId(null)
+    if (res.success) {
+      toast.success(`Recebimento de ${movement.code} confirmado!`)
+      const refreshed = await loadPage(pagination.page)
+      if (receiptMovement?.id === movement.id && refreshed) {
+        const updated = refreshed.find((m) => m.id === movement.id)
+        if (updated) setReceiptMovement(updated)
+      }
     } else {
-      toast.error(result.message || 'Erro ao excluir.')
+      toast.error(res.message || 'Erro ao confirmar recebimento.')
     }
-    setIsDeleting(false)
   }
+
+  async function handleDeleteMovement(movement: StockMovement) {
+    const confirmed = window.confirm(
+      `Deseja estornar e excluir a movimentação ${movement.code} (${movement.itemsCount} ${movement.itemsCount === 1 ? 'item' : 'itens'})?\n\nOs saldos dos lotes serão revertidos automaticamente.`
+    )
+    if (!confirmed) return
+
+    setDeletingId(movement.id)
+    const res = await deleteStockMovementAction(movement.id)
+    setDeletingId(null)
+
+    if (res.success) {
+      toast.success(`Movimentação ${movement.code} estornada com sucesso!`)
+      await loadPage(pagination.page)
+    } else {
+      toast.error(res.message || 'Erro ao estornar movimentação.')
+    }
+  }
+
+  async function handleMovementCreated(
+    movementId: string,
+    _code: string,
+    openReceiptAfter: boolean
+  ) {
+    const refreshed = await loadPage(1)
+    if (openReceiptAfter && refreshed) {
+      const created = refreshed.find((m) => m.id === movementId)
+      if (created) {
+        setReceiptMovement(created)
+      }
+    }
+  }
+
+  const hasActiveFilters = Boolean(
+    activeSearch ||
+      searchInput ||
+      unitId ||
+      sectorId ||
+      typeFilter ||
+      receiptFilter ||
+      startDate ||
+      endDate
+  )
 
   return (
-    <div className="space-y-4">
-      {/* Barra de Busca e Filtros */}
-      <div className="flex flex-col items-center gap-4 sm:flex-row">
-        <div className="relative w-full flex-1">
-          <Search className="text-on-surface-variant absolute top-2.5 left-2.5 h-4 w-4" />
-          <Input
-            placeholder="Buscar por item, setor ou unidade..."
-            className="bg-surface w-full pl-8"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-primary text-3xl font-bold">
+            Movimentações de Estoque
+          </h1>
+          <p className="text-on-surface-variant">
+            Histórico agrupado por código único (ENT/SAI), controle FEFO por
+            lote/validade e comprovantes internos.
+          </p>
         </div>
-        <select
-          value={unitFilter}
-          onChange={(e) => handleUnitChange(e.target.value)}
-          className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none sm:w-48"
-        >
-          <option value="ALL">Todas as Unidades</option>
-          {units.map((unit) => (
-            <option key={unit.id} value={unit.id}>
-              {unit.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={typeFilter}
-          onChange={(e) => handleTypeChange(e.target.value)}
-          className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none sm:w-48"
-        >
-          <option value="ALL">Todas as Transações</option>
-          <option value="ENTRY">Apenas Entradas</option>
-          <option value="EXIT">Apenas Saídas</option>
-        </select>
+
+        <CreateStockMovementDialog
+          items={items}
+          sectors={sectors}
+          units={units}
+          initialThirdParties={initialThirdParties}
+          initialInternalUsers={initialInternalUsers}
+          onCreated={handleMovementCreated}
+        />
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-lg">Histórico Recente</CardTitle>
-          {isLoading && (
-            <div className="flex items-center gap-1.5 text-xs text-primary animate-pulse font-medium">
-              <RotateCw className="h-3.5 w-3.5 animate-spin" />
-              <span>Carregando...</span>
+      {/* Filters Card */}
+      <Card className="border-surface-container bg-surface shadow-sm">
+        <CardContent className="p-4 space-y-3">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3"
+          >
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-on-surface-variant" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Buscar por código (SAI-2026...), produto, marca, lote, solicitante ou setor..."
+                className="pl-9 h-9 text-xs bg-surface-container-lowest"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {units.length > 1 && (
+                <select
+                  value={unitId}
+                  onChange={(e) => {
+                    setUnitId(e.target.value)
+                    loadPage(1, { unitId: e.target.value })
+                  }}
+                  className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+                >
+                  <option value="">Todas as Unidades</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                value={sectorId}
+                onChange={(e) => {
+                  setSectorId(e.target.value)
+                  loadPage(1, { sectorId: e.target.value })
+                }}
+                className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+              >
+                <option value="">Todos os Setores</option>
+                {sectors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={typeFilter}
+                onChange={(e) => {
+                  const val = e.target.value as '' | 'ENTRY' | 'EXIT'
+                  setTypeFilter(val)
+                  loadPage(1, { type: val })
+                }}
+                className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+              >
+                <option value="">Entradas e Saídas</option>
+                <option value="ENTRY">Somente Entradas</option>
+                <option value="EXIT">Somente Saídas</option>
+              </select>
+
+              <select
+                value={receiptFilter}
+                onChange={(e) => {
+                  const val = e.target.value as '' | StockReceiptStatus
+                  setReceiptFilter(val)
+                  loadPage(1, { receiptStatus: val })
+                }}
+                className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+              >
+                <option value="">Todos os Recibos</option>
+                <option value="PENDING">Recibo Pendente</option>
+                <option value="CONFIRMED">Recibo Confirmado</option>
+              </select>
+            </div>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-outline/10">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-on-surface-variant font-medium">
+                Período:
+              </span>
+              <Input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="h-8 w-36 text-xs bg-surface-container-lowest"
+              />
+              <span className="text-on-surface-variant">até</span>
+              <Input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="h-8 w-36 text-xs bg-surface-container-lowest"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={isLoading}
+                onClick={() => {
+                  const clean = searchInput.trim()
+                  setActiveSearch(clean)
+                  loadPage(1, { search: clean })
+                }}
+                className="h-8 gap-1.5 text-xs cursor-pointer"
+              >
+                {isLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" />
+                )}
+                Filtrar
+              </Button>
+
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isLoading}
+                  onClick={handleClearFilters}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Limpar
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Grouped Movements Table */}
+      <Card className="border-surface-container shadow-sm">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
+          <CardTitle className="text-lg font-bold text-primary">
+            Histórico Agrupado de Movimentações
+          </CardTitle>
+          {pagination.totalCount > 0 && (
+            <div className="text-xs text-on-surface-variant font-medium">
+              Exibindo{' '}
+              <strong className="text-on-surface">{movements.length}</strong> de{' '}
+              <strong className="text-on-surface">
+                {pagination.totalCount}
+              </strong>{' '}
+              movimentações
             </div>
           )}
         </CardHeader>
-        <CardContent className="p-0 sm:p-6 sm:pt-0">
-          {transactions.length === 0 ? (
-            <div className="text-on-surface-variant py-12 text-center">
-              Nenhuma transação encontrada com esses filtros.
+
+        <CardContent>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12 text-on-surface-variant gap-2 text-sm">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              Carregando movimentações...
+            </div>
+          ) : movements.length === 0 ? (
+            <div className="py-12 text-center text-sm text-on-surface-variant space-y-2">
+              <p>Nenhuma movimentação encontrada para os filtros aplicados.</p>
+              {hasActiveFilters && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleClearFilters}
+                  className="text-xs text-primary underline cursor-pointer"
+                >
+                  Limpar filtros
+                </Button>
+              )}
             </div>
           ) : (
-            <div className="border-t sm:border border-surface-container overflow-hidden sm:rounded-lg">
+            <div className="space-y-4">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-surface-container-highest text-on-surface text-xs uppercase">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-surface-container-highest text-on-surface uppercase">
                     <tr>
-                      <th className="px-6 py-3 font-semibold">Tipo</th>
-                      <th className="px-6 py-3 font-semibold whitespace-nowrap">
-                        Data
+                      <th className="w-8 px-3 py-3" />
+                      <th className="px-3 py-3 font-semibold">Código / Tipo</th>
+                      <th className="px-3 py-3 font-semibold">Data</th>
+                      <th className="px-3 py-3 font-semibold">
+                        Unidade / Setor
                       </th>
-                      {hasUnitData && (
-                        <th className="px-6 py-3 font-semibold whitespace-nowrap">
-                          Unidade
-                        </th>
-                      )}
-                      <th className="px-6 py-3 font-semibold">Setor</th>
-                      <th className="px-6 py-3 font-semibold">Item</th>
-                      <th className="px-6 py-3 font-semibold">Qtd</th>
-                      <th className="px-6 py-3 text-right font-semibold whitespace-nowrap">
-                        Valor
+                      <th className="px-3 py-3 font-semibold">
+                        Solicitante / Operador
                       </th>
-                      <th className="px-6 py-3 text-right font-semibold whitespace-nowrap">
-                        Total
+                      <th className="px-3 py-3 text-right font-semibold">
+                        Itens / Valor
                       </th>
-                      <th className="px-6 py-3 text-right font-semibold whitespace-nowrap">
+                      <th className="px-3 py-3 font-semibold">Recebimento</th>
+                      <th className="px-3 py-3 text-right font-semibold">
                         Ações
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-surface-container divide-y">
-                    {transactions.map((tx) => {
+                  <tbody className="divide-y divide-surface-container">
+                    {movements.map((mov) => {
+                      const isExpanded = Boolean(expandedIds[mov.id])
+                      const isEntry = mov.type === 'ENTRY'
+                      const hasExpiredOverride = mov.items.some(
+                        (i) => i.expiredOverrideConfirmed
+                      )
+
                       return (
-                        <tr
-                          key={tx.id}
-                          className="hover:bg-surface-container-lowest transition-colors"
-                        >
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center gap-2 font-medium">
-                              {tx.type === 'ENTRY' ? (
-                                <>
-                                  <ArrowUpCircle className="text-success h-4 w-4" />{' '}
-                                  Entrada
-                                </>
-                              ) : (
-                                <>
-                                  <ArrowDownCircle className="text-error h-4 w-4" />{' '}
-                                  Saída
-                                </>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            {new Date(tx.date).toLocaleDateString('pt-BR')}
-                          </td>
-                          {hasUnitData && (
-                            <td className="px-6 py-4 font-medium text-primary whitespace-nowrap">
-                              {tx.unit?.name}
+                        <Fragment key={mov.id}>
+                          <tr className="hover:bg-surface-container-lowest transition-colors">
+                            <td className="px-3 py-3">
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(mov.id)}
+                                className="p-1 rounded hover:bg-surface-container text-on-surface-variant cursor-pointer"
+                                title={
+                                  isExpanded
+                                    ? 'Recolher itens'
+                                    : 'Ver itens desta movimentação'
+                                }
+                              >
+                                {isExpanded ? (
+                                  <ChevronUp className="h-4 w-4" />
+                                ) : (
+                                  <ChevronDown className="h-4 w-4" />
+                                )}
+                              </button>
                             </td>
+
+                            <td className="px-3 py-3 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    isEntry
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {isEntry ? (
+                                    <ArrowDownLeft className="h-3 w-3" />
+                                  ) : (
+                                    <ArrowUpRight className="h-3 w-3" />
+                                  )}
+                                  {isEntry ? 'ENTRADA' : 'SAÍDA'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpand(mov.id)}
+                                  className="font-mono font-bold text-primary hover:underline cursor-pointer"
+                                >
+                                  {mov.code}
+                                </button>
+                                {hasExpiredOverride && (
+                                  <span
+                                    title="Contém saída de lote vencido autorizada"
+                                    className="text-rose-600"
+                                  >
+                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3 whitespace-nowrap text-on-surface-variant">
+                              {formatDateBr(mov.date)}
+                            </td>
+
+                            <td className="px-3 py-3">
+                              <div className="font-semibold text-on-surface">
+                                {mov.unit.name}
+                              </div>
+                              <div className="text-[11px] text-on-surface-variant">
+                                Setor: {mov.sector?.name || 'Estoque'}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3">
+                              <div className="font-medium text-on-surface">
+                                {mov.requesterName || (
+                                  <span className="italic text-on-surface-variant">
+                                    {isEntry
+                                      ? 'Abastecimento'
+                                      : 'Não informado'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-on-surface-variant">
+                                Op.: {mov.operatorUser.name}
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3 text-right whitespace-nowrap">
+                              <div className="font-bold text-on-surface">
+                                {formatBRL(mov.totalValue)}
+                              </div>
+                              <div className="text-[11px] text-on-surface-variant">
+                                {mov.itemsCount}{' '}
+                                {mov.itemsCount === 1 ? 'item' : 'itens'} •{' '}
+                                {mov.totalQuantity} un.
+                              </div>
+                            </td>
+
+                            <td className="px-3 py-3 whitespace-nowrap">
+                              {mov.receiptStatus === 'CONFIRMED' ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-semibold">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Confirmado
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold">
+                                  <Clock className="h-3 w-3" />
+                                  Pendente
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-3 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setReceiptMovement(mov)}
+                                  className="h-7 px-2 gap-1 text-[11px] cursor-pointer"
+                                  title="Visualizar e imprimir comprovante (80mm ou A4)"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  Recibo
+                                </Button>
+
+                                {!isEntry &&
+                                  mov.receiptStatus === 'PENDING' && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      disabled={confirmingId === mov.id}
+                                      onClick={() => handleConfirmReceipt(mov)}
+                                      className="h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                                      title="Confirmar recebimento digital"
+                                    >
+                                      {confirmingId === mov.id ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
+                                      )}
+                                    </Button>
+                                  )}
+
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={deletingId === mov.id}
+                                  onClick={() => handleDeleteMovement(mov)}
+                                  className="h-7 w-7 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                  title="Estornar e excluir movimentação"
+                                >
+                                  {deletingId === mov.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr className="bg-surface-container-lowest/70">
+                              <td colSpan={8} className="px-6 py-3">
+                                <div className="rounded-md border border-outline/15 bg-surface overflow-x-auto">
+                                  <table className="w-full text-left text-[11px]">
+                                    <thead className="bg-surface-container text-on-surface-variant uppercase">
+                                      <tr>
+                                        <th className="px-3 py-2 font-semibold">
+                                          Item Pai
+                                        </th>
+                                        <th className="px-3 py-2 font-semibold">
+                                          Marca / Sub-item
+                                        </th>
+                                        <th className="px-3 py-2 font-semibold">
+                                          Lote
+                                        </th>
+                                        <th className="px-3 py-2 font-semibold">
+                                          Validade
+                                        </th>
+                                        <th className="px-3 py-2 text-right font-semibold">
+                                          Qtd
+                                        </th>
+                                        <th className="px-3 py-2 text-right font-semibold">
+                                          Custo Unit.
+                                        </th>
+                                        <th className="px-3 py-2 text-right font-semibold">
+                                          Subtotal
+                                        </th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-outline/10">
+                                      {mov.items.map((line) => (
+                                        <tr key={line.id}>
+                                          <td className="px-3 py-2 font-semibold text-on-surface">
+                                            {line.item.name}
+                                            {line.expiredOverrideConfirmed && (
+                                              <span className="ml-2 inline-flex items-center gap-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 px-1.5 py-0.5 text-[10px] font-semibold">
+                                                <AlertTriangle className="h-2.5 w-2.5" />
+                                                Vencido autorizado
+                                                {line.expiredOverrideReason
+                                                  ? ` (${line.expiredOverrideReason})`
+                                                  : ''}
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2 text-on-surface-variant">
+                                            {line.variant?.brandName ||
+                                              'Padrão'}
+                                          </td>
+                                          <td className="px-3 py-2 font-mono">
+                                            {line.stockBatch?.batchNumber ||
+                                              '—'}
+                                          </td>
+                                          <td className="px-3 py-2">
+                                            {formatDateBr(
+                                              line.stockBatch?.expirationDate ||
+                                                null
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2 text-right font-bold">
+                                            {line.quantity}{' '}
+                                            {line.item.unitOfMeasure}
+                                          </td>
+                                          <td className="px-3 py-2 text-right">
+                                            {formatBRL(line.value)}
+                                          </td>
+                                          <td className="px-3 py-2 text-right font-semibold text-primary">
+                                            {formatBRL(line.totalValue)}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                  {mov.notes && (
+                                    <div className="px-3 py-2 border-t border-outline/10 text-[11px] text-on-surface-variant bg-surface-container-lowest">
+                                      <strong>Observações:</strong> {mov.notes}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
                           )}
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            {tx.sector?.name || '-'}
-                          </td>
-                          <td className="px-6 py-4 font-medium">
-                            {tx.item.name}
-                          </td>
-                          <td className="px-6 py-4 font-medium">
-                            {tx.quantity}
-                          </td>
-                          <td className="px-6 py-4 text-right font-medium tabular-nums whitespace-nowrap">
-                            {new Intl.NumberFormat('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            }).format(tx.value)}
-                          </td>
-                          <td className="px-6 py-4 text-right font-bold tabular-nums whitespace-nowrap">
-                            {new Intl.NumberFormat('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            }).format(tx.value * tx.quantity)}
-                          </td>
-                          <td className="px-6 py-4 text-right whitespace-nowrap">
-                            <div className="flex justify-end gap-2">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-on-surface hover:text-primary h-8 w-8 cursor-pointer"
-                                onClick={() => setEditingTx(tx)}
-                                title="Editar Transação"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-on-surface hover:text-error h-8 w-8 cursor-pointer"
-                                onClick={() => setDeletingTx(tx)}
-                                title="Excluir Transação"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
+                        </Fragment>
                       )
                     })}
                   </tbody>
                 </table>
               </div>
 
-              {/* Paginação */}
+              {/* Pagination */}
               {pagination.totalPages > 1 && (
-                <div className="flex items-center justify-between px-6 py-3 border-t border-surface-container bg-surface-container-lowest text-xs text-on-surface-variant">
-                  <span>
-                    Página <strong>{pagination.page}</strong> de{' '}
-                    <strong>{pagination.totalPages}</strong> (
-                    {pagination.totalCount} transações)
-                  </span>
-
+                <div className="flex items-center justify-between pt-4 border-t border-outline/20 text-xs">
+                  <div className="text-on-surface-variant font-medium">
+                    Página{' '}
+                    <strong className="text-on-surface">
+                      {pagination.page}
+                    </strong>{' '}
+                    de{' '}
+                    <strong className="text-on-surface">
+                      {pagination.totalPages}
+                    </strong>
+                  </div>
                   <div className="flex items-center gap-2">
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={pagination.page <= 1 || isLoading}
-                      onClick={() => loadTransactions(pagination.page - 1)}
-                      className="h-7 px-2 cursor-pointer"
+                      onClick={() => loadPage(pagination.page - 1)}
+                      className="h-8 gap-1 text-xs cursor-pointer"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                      <ChevronLeft className="h-4 w-4" />
                       Anterior
                     </Button>
                     <Button
@@ -305,11 +752,11 @@ export function TransactionsContent({
                       disabled={
                         pagination.page >= pagination.totalPages || isLoading
                       }
-                      onClick={() => loadTransactions(pagination.page + 1)}
-                      className="h-7 px-2 cursor-pointer"
+                      onClick={() => loadPage(pagination.page + 1)}
+                      className="h-8 gap-1 text-xs cursor-pointer"
                     >
                       Próxima
-                      <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                      <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
@@ -319,49 +766,21 @@ export function TransactionsContent({
         </CardContent>
       </Card>
 
-      {/* Edit Dialog */}
-      <UpdateTransactionDialog
-        transaction={editingTx}
-        items={items}
-        sectors={sectors}
-        onClose={() => {
-          setEditingTx(null)
-          loadTransactions(pagination.page)
+      {/* Non-Fiscal Receipt Modal */}
+      <StockReceiptDialog
+        movement={receiptMovement}
+        open={Boolean(receiptMovement)}
+        onOpenChange={(open) => {
+          if (!open) setReceiptMovement(null)
+        }}
+        onReceiptConfirmed={async () => {
+          const refreshed = await loadPage(pagination.page)
+          if (receiptMovement && refreshed) {
+            const updated = refreshed.find((m) => m.id === receiptMovement.id)
+            if (updated) setReceiptMovement(updated)
+          }
         }}
       />
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog
-        open={deletingTx !== null}
-        onOpenChange={(val) => !val && setDeletingTx(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirmar Exclusão</DialogTitle>
-            <DialogDescription>
-              Você tem certeza que deseja excluir esta transação
-              permanentemente? Essa ação não pode ser desfeita.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-4">
-            <Button
-              variant="outline"
-              onClick={() => setDeletingTx(null)}
-              className="cursor-pointer"
-              disabled={isDeleting}
-            >
-              Cancelar
-            </Button>
-            <Button
-              className="bg-error hover:bg-error/90 text-on-error cursor-pointer"
-              onClick={confirmDelete}
-              disabled={isDeleting}
-            >
-              {isDeleting ? 'Excluindo...' : 'Sim, Excluir'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

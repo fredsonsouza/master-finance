@@ -23,13 +23,26 @@ enum TransactionType {
   EXIT
 }
 
+enum StockOperationKind {
+  ENTRY_MANUAL
+  ENTRY_XML
+  EXIT_INTERNAL
+  EXIT_SALE
+  TRANSFER
+}
+
+enum StockReceiptStatus {
+  PENDING
+  CONFIRMED
+}
+
 model User {
-  id                  String  @id @default(uuid())
+  id                  String   @id @default(uuid())
   name                String
-  username            String  @unique
-  password_hash       String  @map("password_hash")
-  recoveryEmail       String? @unique
-  forcePasswordChange Boolean @default(false)
+  username            String   @unique
+  password_hash       String   @map("password_hash")
+  recoveryEmail       String?  @unique
+  forcePasswordChange Boolean  @default(false)
   avatarUrl           String?
   role                Role     @default(EMPLOYEE)
   permissions         String[] @default([])
@@ -46,12 +59,16 @@ model User {
   evaluations            Evaluation[]
   hrReports              HrReport[]
 
-  employee                  Employee?                    @relation("UserEmployeeProfile")
-  createdEmployees          Employee[]                   @relation("EmployeeCreator")
-  requestedDocuments        EmployeeRequest[]            @relation("DocumentRequester")
-  issuedEmployeeDocuments   EmployeeRequest[]            @relation("DocumentIssuer")
+  employee                   Employee?                    @relation("UserEmployeeProfile")
+  createdEmployees           Employee[]                   @relation("EmployeeCreator")
+  requestedDocuments         EmployeeRequest[]            @relation("DocumentRequester")
+  issuedEmployeeDocuments    EmployeeRequest[]            @relation("DocumentIssuer")
   submittedEmployeeDocuments EmployeeDocumentSubmission[] @relation("DocumentSubmitter")
   reviewedEmployeeDocuments  EmployeeDocumentSubmission[] @relation("DocumentReviewer")
+
+  operatedStockMovements  StockMovement[] @relation("StockMovementOperator")
+  requestedStockMovements StockMovement[] @relation("StockMovementRequester")
+  receivedStockMovements  StockMovement[] @relation("StockMovementReceiver")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -63,15 +80,20 @@ model Unit {
   id   String @id @default(uuid())
   name String
 
-  users            User[]
-  transactions     Transaction[]
-  cashClosures     CashClosure[]
-  collections      Collection[]
-  evaluations      Evaluation[]
-  hrReports        HrReport[]
-  employees                 Employee[]
-  employeeRequests          EmployeeRequest[]
+  users                       User[]
+  transactions                Transaction[]
+  cashClosures                CashClosure[]
+  collections                 Collection[]
+  evaluations                 Evaluation[]
+  hrReports                   HrReport[]
+  employees                   Employee[]
+  employeeRequests            EmployeeRequest[]
   employeeDocumentSubmissions EmployeeDocumentSubmission[]
+
+  stockBatches           StockBatch[]
+  stockRequesters        StockRequester[]
+  stockMovements         StockMovement[]  @relation("StockMovementUnit")
+  incomingStockMovements StockMovement[]  @relation("StockMovementDestinationUnit")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -83,10 +105,11 @@ model Sector {
   id   String @id @default(uuid())
   name String
 
-  items        Item[]
-  cashClosures CashClosure[]
-  transactions Transaction[]
-  employees    Employee[]
+  items          Item[]
+  cashClosures   CashClosure[]
+  transactions   Transaction[]
+  stockMovements StockMovement[]
+  employees      Employee[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -120,11 +143,15 @@ model Category {
 }
 
 model Item {
-  id          String  @id @default(uuid())
-  name        String
-  description String?
-  value       Float   @default(0)
-  quantity    Int     @default(0)
+  id                 String  @id @default(uuid())
+  name               String
+  description        String?
+  value              Float   @default(0)
+  quantity           Int     @default(0)
+  unitOfMeasure      String  @default("UN")
+  minQuantity        Int?
+  idealQuantity      Int?
+  requiresExpiration Boolean @default(false)
 
   categoryId String?
   category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -132,12 +159,129 @@ model Item {
   sectorId String?
   sector   Sector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
 
+  variants     ItemVariant[]
   transactions Transaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("items")
+}
+
+model ItemVariant {
+  id        String  @id @default(uuid())
+  itemId    String
+  item      Item    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  brandName String  @default("Padrão")
+  sku       String?
+  ean       String?
+  ncm       String?
+  active    Boolean @default(true)
+
+  batches      StockBatch[]
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([itemId, brandName])
+  @@index([itemId])
+  @@index([ean])
+  @@map("item_variants")
+}
+
+model StockBatch {
+  id        String      @id @default(uuid())
+  variantId String
+  variant   ItemVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  unitId String
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  batchNumber     String?
+  manufacturedAt  DateTime?
+  expirationDate  DateTime?
+  unitCost        Float     @default(0)
+  initialQuantity Int       @default(0)
+  currentQuantity Int       @default(0)
+  notes           String?
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([variantId, unitId, expirationDate, batchNumber])
+  @@index([unitId, currentQuantity])
+  @@index([expirationDate])
+  @@map("stock_batches")
+}
+
+model StockRequester {
+  id       String  @id @default(uuid())
+  name     String
+  document String?
+  phone    String?
+  notes    String?
+  active   Boolean @default(true)
+
+  unitId String?
+  unit   Unit?   @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  movements StockMovement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([unitId, active])
+  @@map("stock_requesters")
+}
+
+model StockMovement {
+  id            String             @id @default(uuid())
+  code          String             @unique
+  type          TransactionType
+  operationKind StockOperationKind @default(EXIT_INTERNAL)
+  date          DateTime
+  month         String
+
+  unitId String
+  unit   Unit   @relation("StockMovementUnit", fields: [unitId], references: [id], onDelete: Restrict)
+
+  destinationUnitId String?
+  destinationUnit   Unit?   @relation("StockMovementDestinationUnit", fields: [destinationUnitId], references: [id], onDelete: SetNull)
+
+  sectorId String?
+  sector   Sector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+
+  operatorUserId String
+  operatorUser   User   @relation("StockMovementOperator", fields: [operatorUserId], references: [id], onDelete: Restrict)
+
+  requesterUserId String?
+  requesterUser   User?   @relation("StockMovementRequester", fields: [requesterUserId], references: [id], onDelete: SetNull)
+
+  requesterThirdPartyId String?
+  requesterThirdParty   StockRequester? @relation(fields: [requesterThirdPartyId], references: [id], onDelete: SetNull)
+
+  requesterName String?
+
+  receiptStatus    StockReceiptStatus @default(PENDING)
+  receivedAt       DateTime?
+  receivedByUserId String?
+  receivedByUser   User?              @relation("StockMovementReceiver", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+
+  notes String?
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([unitId, date(sort: Desc)])
+  @@index([type, date(sort: Desc)])
+  @@index([month, unitId])
+  @@index([sectorId])
+  @@map("stock_movements")
 }
 
 model Transaction {
@@ -162,6 +306,18 @@ model Transaction {
 
   batchId String?
 
+  movementId String?
+  movement   StockMovement? @relation(fields: [movementId], references: [id], onDelete: Cascade)
+
+  variantId String?
+  variant   ItemVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  stockBatchId String?
+  stockBatch   StockBatch? @relation(fields: [stockBatchId], references: [id], onDelete: SetNull)
+
+  expiredOverrideConfirmed Boolean @default(false)
+  expiredOverrideReason    String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -171,6 +327,9 @@ model Transaction {
   @@index([sectorId])
   @@index([userId])
   @@index([batchId])
+  @@index([movementId])
+  @@index([variantId])
+  @@index([stockBatchId])
   @@index([date(sort: Desc)])
   @@index([unitId, type, date(sort: Desc)])
   @@map("transactions")
@@ -217,7 +376,7 @@ model Collection {
   reason      String   @db.VarChar(120)
 
   collectorId String
-  collector   User     @relation("CollectionCollector", fields: [collectorId], references: [id], onDelete: Restrict)
+  collector   User   @relation("CollectionCollector", fields: [collectorId], references: [id], onDelete: Restrict)
 
   pendingBy  String
   notifiedBy String
@@ -294,9 +453,9 @@ model HrReport {
   id         String       @id @default(uuid())
   title      String
   content    String       @db.Text
-  reportDate DateTime     // Data referente ao relatório (ex: 29/08/2026)
+  reportDate DateTime // Data referente ao relatório (ex: 29/08/2026)
   status     ReportStatus @default(DRAFT)
-  sentAt     DateTime?    // Capturado automaticamente no momento do envio
+  sentAt     DateTime? // Capturado automaticamente no momento do envio
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -345,23 +504,23 @@ model Employee {
   employerAddress String @default("Rua IVONE PINHEIRO, 1590, SALA 08, TANCREDO NEVES, BOA VISTA, RR")
 
   // Identificação Pessoal e Residência
-  fullName      String
-  photoUrl      String?
-  birthDate     DateTime?
-  birthPlace    String?
-  nationality   String?   @default("Brasileira")
+  fullName       String
+  photoUrl       String?
+  birthDate      DateTime?
+  birthPlace     String?
+  nationality    String?   @default("Brasileira")
   maritalStatus  String?
   raceColor      String?
   gender         String?
   educationLevel String?
   fatherName     String?
-  motherName    String?
-  address       String?
-  zipCode       String?
-  landlinePhone String?
-  mobilePhone   String?
-  email         String?
-  beneficiaries Json? // Array de dependentes/beneficiários
+  motherName     String?
+  address        String?
+  zipCode        String?
+  landlinePhone  String?
+  mobilePhone    String?
+  email          String?
+  beneficiaries  Json? // Array de dependentes/beneficiários
 
   // Documentação Legal
   cpf                String    @unique
@@ -385,8 +544,8 @@ model Employee {
   admissionDate         DateTime
   roleTitle             String // Função
   cboCode               String?
-  salary                Float    @default(0)
-  paymentType           String?  @default("Mensal")
+  salary                Float     @default(0)
+  paymentType           String?   @default("Mensal")
   workHoursSummary      String?
   breakHoursSummary     String?
   fgtsOptionDate        DateTime?
@@ -410,7 +569,7 @@ model Employee {
   // Rescisão / Desligamento
   terminationDate  DateTime?
   terminationType  String?
-  terminationNotes String? @db.Text
+  terminationNotes String?   @db.Text
 
   // Relacionamentos no Sistema
   userId String? @unique
@@ -452,9 +611,9 @@ model EmployeeRequest {
   status      EmployeeRequestStatus @default(OPEN)
 
   amount          Float? // Para recibos financeiros
-  referenceDate   DateTime  @default(now())
+  referenceDate   DateTime @default(now())
   templateData    Json? // Dados extras do template (ex.: dias de suspensão, itens de EPI, finalidade)
-  rejectionReason String?   @db.Text
+  rejectionReason String?  @db.Text
 
   // Assinatura Eletrônica e Validação via QR Code
   verificationCode String?   @unique // ex.: MC-DOC-2026-8F9A2C (gerado ao finalizar)

@@ -18,14 +18,27 @@ import { useActionState, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { createCategoryAction, updateItemAction } from './actions'
 
+const UNIT_OF_MEASURE_OPTIONS = [
+  { value: 'UN', label: 'UN — Unidade' },
+  { value: 'CX', label: 'CX — Caixa' },
+  { value: 'KIT', label: 'KIT — Kit' },
+  { value: 'FR', label: 'FR — Frasco' },
+  { value: 'PCT', label: 'PCT — Pacote' },
+  { value: 'RL', label: 'RL — Rolo' },
+  { value: 'ML', label: 'ML — Mililitro' },
+  { value: 'L', label: 'L — Litro' },
+]
+
 interface Props {
   item: Item
   categories: Category[]
+  onUpdated?: () => void
 }
 
 export function UpdateItemDialog({
   item,
   categories: initialCategories,
+  onUpdated,
 }: Props) {
   const [open, setOpen] = useState(false)
   const [categories, setCategories] = useState<Category[]>(initialCategories)
@@ -34,6 +47,10 @@ export function UpdateItemDialog({
   )
   const [newCategoryName, setNewCategoryName] = useState('')
   const [isCreatingCategory, setIsCreatingCategory] = useState(false)
+  const [unitOfMeasure, setUnitOfMeasure] = useState(item.unitOfMeasure || 'UN')
+  const [requiresExpiration, setRequiresExpiration] = useState(
+    Boolean(item.requiresExpiration)
+  )
 
   const [valueMask, setValueMask] = useState(
     item.value > 0
@@ -46,6 +63,8 @@ export function UpdateItemDialog({
 
   useEffect(() => {
     setSelectedCategoryId(item.categoryId || '')
+    setUnitOfMeasure(item.unitOfMeasure || 'UN')
+    setRequiresExpiration(Boolean(item.requiresExpiration))
     setValueMask(
       item.value > 0
         ? new Intl.NumberFormat('pt-BR', {
@@ -58,16 +77,19 @@ export function UpdateItemDialog({
 
   const [state, formAction, isPending] = useActionState(
     async (
-      prevState: { success: boolean; message: string | null },
+      _prevState: { success: boolean; message: string | null },
       formData: FormData
     ) => {
       formData.set('categoryId', selectedCategoryId)
       formData.set('value', valueMask)
+      formData.set('unitOfMeasure', unitOfMeasure)
+      formData.set('requiresExpiration', requiresExpiration ? 'true' : 'false')
       const result = await updateItemAction(formData)
       if (result.success) {
         toast.success('Item atualizado com sucesso!')
         setOpen(false)
         setNewCategoryName('')
+        onUpdated?.()
       } else if (result.message) {
         toast.error(result.message)
       }
@@ -120,137 +142,212 @@ export function UpdateItemDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 cursor-pointer">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 cursor-pointer"
+          title="Editar item"
+        >
           <Edit className="h-4 w-4" />
           <span className="sr-only">Editar</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
+      <DialogContent className="max-w-xl max-h-[92vh] !flex flex-col gap-0 !p-0 overflow-hidden">
+        <DialogHeader className="px-6 pt-6 pb-4 border-b border-outline/15 shrink-0">
           <DialogTitle>Editar Item do Catálogo</DialogTitle>
           <DialogDescription>
-            Atualize as informações deste item ou procedimento.
+            Atualize os dados do item pai, unidade de saída e parâmetros de
+            estoque mínimo/ideal.
           </DialogDescription>
         </DialogHeader>
 
-        <form action={formAction} className="space-y-4">
+        <form
+          action={formAction}
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        >
           <input type="hidden" name="id" value={item.id} />
 
-          <div className="space-y-2">
-            <Label htmlFor="name">Nome do Item *</Label>
-            <Input
-              id="name"
-              name="name"
-              required
-              defaultValue={item.name}
-              placeholder="Ex: Luvas de Procedimento (Caixa)"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="categoryId" className="flex items-center gap-1.5">
-              <Tag className="h-3.5 w-3.5 text-primary" />
-              Categoria
-            </Label>
-            <select
-              id="categoryId"
-              value={selectedCategoryId}
-              onChange={(e) => setSelectedCategoryId(e.target.value)}
-              className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none"
-            >
-              <option value="">Nenhuma Categoria</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-
-            {/* Inline Quick Add Category Input + Plus Button */}
-            <div className="pt-1">
-              <Label className="text-[11px] text-on-surface-variant block mb-1">
-                Ou adicione uma nova categoria:
-              </Label>
-              <div className="flex items-center gap-2">
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="name">Nome do Item *</Label>
                 <Input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      handleAddCategory(e)
-                    }
-                  }}
-                  placeholder="Nome da nova categoria..."
-                  className="h-9 text-xs flex-1 bg-surface-container-lowest"
-                  disabled={isCreatingCategory}
+                  id="name"
+                  name="name"
+                  required
+                  defaultValue={item.name}
+                  placeholder="Ex: Luvas de Procedimento"
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddCategory}
-                  disabled={isCreatingCategory || !newCategoryName.trim()}
-                  className="h-9 px-3 gap-1 text-xs cursor-pointer shrink-0 border-primary/40 hover:bg-primary/10 text-primary"
-                  title="Criar Categoria"
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="unitOfMeasure">Unid. de Saída</Label>
+                <select
+                  id="unitOfMeasure"
+                  value={unitOfMeasure}
+                  onChange={(e) => setUnitOfMeasure(e.target.value)}
+                  className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-2.5 text-sm focus-visible:ring-1 focus-visible:outline-none"
                 >
-                  {isCreatingCategory ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5" />
-                  )}
-                  Criar
-                </Button>
+                  {UNIT_OF_MEASURE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {!UNIT_OF_MEASURE_OPTIONS.some(
+                    (o) => o.value === unitOfMeasure
+                  ) && <option value={unitOfMeasure}>{unitOfMeasure}</option>}
+                </select>
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Formatted Currency Value input */}
             <div className="space-y-2">
-              <Label htmlFor="value" className="flex items-center gap-1.5">
-                <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
-                Valor Base Unitário (R$)
+              <Label htmlFor="categoryId" className="flex items-center gap-1.5">
+                <Tag className="h-3.5 w-3.5 text-primary" />
+                Categoria
               </Label>
-              <Input
-                id="value"
-                name="value"
-                value={valueMask}
-                onChange={(e) => handleValueChange(e.target.value)}
-                placeholder="R$ 0,00"
+              <select
+                id="categoryId"
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value)}
+                className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none"
+              >
+                <option value="">Nenhuma Categoria</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="pt-1">
+                <Label className="text-[11px] text-on-surface-variant block mb-1">
+                  Ou adicione uma nova categoria:
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        handleAddCategory(e)
+                      }
+                    }}
+                    placeholder="Nome da nova categoria..."
+                    className="h-9 text-xs flex-1 bg-surface-container-lowest"
+                    disabled={isCreatingCategory}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddCategory}
+                    disabled={isCreatingCategory || !newCategoryName.trim()}
+                    className="h-9 px-3 gap-1 text-xs cursor-pointer shrink-0 border-primary/40 hover:bg-primary/10 text-primary"
+                    title="Criar Categoria"
+                  >
+                    {isCreatingCategory ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Criar
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="value" className="flex items-center gap-1.5">
+                  <DollarSign className="h-3.5 w-3.5 text-emerald-600" />
+                  Custo Ref. Unitário (R$)
+                </Label>
+                <Input
+                  id="value"
+                  name="value"
+                  value={valueMask}
+                  onChange={(e) => handleValueChange(e.target.value)}
+                  placeholder="R$ 0,00"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="quantity">Estoque Inicial (Legado)</Label>
+                <Input
+                  id="quantity"
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  defaultValue={item.quantity}
+                  placeholder="Ex: 50"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="minQuantity">Estoque Mínimo</Label>
+                <Input
+                  id="minQuantity"
+                  name="minQuantity"
+                  type="number"
+                  min="0"
+                  defaultValue={item.minQuantity ?? ''}
+                  placeholder="Ex: 10"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="idealQuantity">Estoque Ideal</Label>
+                <Input
+                  id="idealQuantity"
+                  name="idealQuantity"
+                  type="number"
+                  min="0"
+                  defaultValue={item.idealQuantity ?? ''}
+                  placeholder="Ex: 50"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-md border border-outline/20 px-3.5 py-2.5 bg-surface-container-lowest">
+              <div>
+                <p className="text-xs font-semibold text-on-surface">
+                  Controla Validade / Lotes Perecíveis
+                </p>
+                <p className="text-[11px] text-on-surface-variant">
+                  Destaca alerta para reagentes e insumos com data de
+                  vencimento.
+                </p>
+              </div>
+              <input
+                id="requiresExpiration"
+                type="checkbox"
+                checked={requiresExpiration}
+                onChange={(e) => setRequiresExpiration(e.target.checked)}
+                className="h-4 w-4 accent-primary cursor-pointer"
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="quantity">Quantidade (Estoque Inicial)</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="description">Descrição (Opcional)</Label>
               <Input
-                id="quantity"
-                name="quantity"
-                type="number"
-                min="0"
-                defaultValue={item.quantity}
-                placeholder="Ex: 50"
+                id="description"
+                name="description"
+                defaultValue={item.description || ''}
+                placeholder="Ex: Caixa com 100 unidades"
               />
             </div>
+
+            {state.message && !state.success && (
+              <div className="bg-error-container text-on-error-container rounded-md p-3 text-sm">
+                {state.message}
+              </div>
+            )}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description">Descrição (Opcional)</Label>
-            <Input
-              id="description"
-              name="description"
-              defaultValue={item.description || ''}
-              placeholder="Ex: Caixa com 100 unidades"
-            />
-          </div>
-
-          {state.message && !state.success && (
-            <div className="bg-error-container text-on-error-container rounded-md p-3 text-sm">
-              {state.message}
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-4">
+          <div className="flex justify-end gap-2 px-6 py-4 border-t border-outline/15 bg-surface shrink-0">
             <Button
               type="button"
               variant="outline"

@@ -28,16 +28,19 @@ import { deleteItem } from './routes/items/delete-item'
 import { getItem } from './routes/items/get-item'
 import { getItemMetrics } from './routes/items/get-item-metrics'
 import { getItems } from './routes/items/get-items'
+import { itemVariantsRoutes } from './routes/items/item-variants'
 import { updateItem } from './routes/items/update-item'
 import { createSector } from './routes/sectors/create-sector'
 import { deleteSector } from './routes/sectors/delete-sector'
 import { getSector } from './routes/sectors/get-sector'
 import { getSectors } from './routes/sectors/get-sectors'
 import { updateSector } from './routes/sectors/update-sector'
+import { stockRequestersRoutes } from './routes/stock-requesters/stock-requesters'
 import { createTransaction } from './routes/transactions/create-transaction'
 import { deleteTransaction } from './routes/transactions/delete-transaction'
 import { getTransaction } from './routes/transactions/get-transaction'
 import { getTransactions } from './routes/transactions/get-transactions'
+import { stockMovementsRoutes } from './routes/transactions/stock-movements'
 import { updateTransaction } from './routes/transactions/update-transaction'
 import { createUnit } from './routes/units/create-unit'
 import { deleteUnit } from './routes/units/delete-unit'
@@ -180,6 +183,7 @@ app.register(createItem)
 app.register(getItems)
 app.register(getItem)
 app.register(getItemMetrics)
+app.register(itemVariantsRoutes)
 app.register(updateItem)
 app.register(deleteItem)
 
@@ -188,6 +192,8 @@ app.register(getTransactions)
 app.register(getTransaction)
 app.register(updateTransaction)
 app.register(deleteTransaction)
+app.register(stockMovementsRoutes)
+app.register(stockRequestersRoutes)
 
 app.register(getSummary)
 app.register(getDailyFlow)

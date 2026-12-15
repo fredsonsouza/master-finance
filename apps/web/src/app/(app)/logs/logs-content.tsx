@@ -144,6 +144,10 @@ export function LogsContent({
         return 'Procedimentos/Itens'
       case 'TRANSACTION':
         return 'Movimentações'
+      case 'STOCK_MOVEMENT':
+        return 'Movimentação de Estoque'
+      case 'STOCK_REQUESTER':
+        return 'Solicitante de Estoque'
       case 'CASH_CLOSURE':
         return 'Fechamento de Caixa'
       case 'COLLECTION':
@@ -238,7 +242,9 @@ export function LogsContent({
               <option value="UNIT">Unidades</option>
               <option value="SECTOR">Setores</option>
               <option value="ITEM">Procedimentos/Itens</option>
-              <option value="TRANSACTION">Movimentações</option>
+              <option value="TRANSACTION">Movimentações (Legado)</option>
+              <option value="STOCK_MOVEMENT">Movimentação de Estoque</option>
+              <option value="STOCK_REQUESTER">Solicitante de Estoque</option>
               <option value="CASH_CLOSURE">Fechamento de Caixa</option>
               <option value="COLLECTION">Recoletas</option>
               <option value="AUTH">Autenticação</option>

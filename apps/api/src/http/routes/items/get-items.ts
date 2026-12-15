@@ -32,10 +32,26 @@ export async function getItems(app: FastifyInstance) {
                   description: z.string().nullable(),
                   value: z.number().default(0),
                   quantity: z.number().int(),
+                  unitOfMeasure: z.string().optional().default('UN'),
+                  minQuantity: z.number().int().nullable().optional(),
+                  idealQuantity: z.number().int().nullable().optional(),
+                  requiresExpiration: z.boolean().optional().default(false),
                   categoryId: z.string().uuid().nullable().optional(),
                   sectorId: z.string().uuid().nullable().optional(),
                   createdAt: z.date(),
                   updatedAt: z.date(),
+                  variants: z
+                    .array(
+                      z.object({
+                        id: z.string().uuid(),
+                        brandName: z.string(),
+                        sku: z.string().nullable(),
+                        ean: z.string().nullable(),
+                        ncm: z.string().nullable(),
+                        active: z.boolean(),
+                      })
+                    )
+                    .optional(),
                   category: z
                     .object({
                       id: z.string().uuid(),
@@ -95,6 +111,33 @@ export async function getItems(app: FastifyInstance) {
                     mode: 'insensitive' as const,
                   },
                 },
+                {
+                  variants: {
+                    some: {
+                      active: true,
+                      OR: [
+                        {
+                          brandName: {
+                            contains: search.trim(),
+                            mode: 'insensitive' as const,
+                          },
+                        },
+                        {
+                          ean: {
+                            contains: search.trim(),
+                            mode: 'insensitive' as const,
+                          },
+                        },
+                        {
+                          sku: {
+                            contains: search.trim(),
+                            mode: 'insensitive' as const,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
               ]
             : undefined,
         }
@@ -110,6 +153,18 @@ export async function getItems(app: FastifyInstance) {
             include: {
               category: true,
               sector: true,
+              variants: {
+                where: { active: true },
+                orderBy: { brandName: 'asc' },
+                select: {
+                  id: true,
+                  brandName: true,
+                  sku: true,
+                  ean: true,
+                  ncm: true,
+                  active: true,
+                },
+              },
             },
             orderBy: {
               createdAt: 'desc',

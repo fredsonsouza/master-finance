@@ -7,6 +7,13 @@ interface CreateItemRequest {
   categoryId?: string | null
   sectorId?: string | null
   quantity?: number
+  unitOfMeasure?: string
+  minQuantity?: number | null
+  idealQuantity?: number | null
+  requiresExpiration?: boolean
+  initialBrandName?: string
+  initialEan?: string | null
+  initialSku?: string | null
 }
 
 export async function createItem(token: string, data: CreateItemRequest) {

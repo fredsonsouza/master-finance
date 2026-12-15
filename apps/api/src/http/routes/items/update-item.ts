@@ -29,6 +29,10 @@ export async function updateItem(app: FastifyInstance) {
             categoryId: z.string().uuid().nullable().optional(),
             sectorId: z.string().uuid().nullable().optional(),
             quantity: z.number().int().min(0).optional(),
+            unitOfMeasure: z.string().min(1).max(20).optional(),
+            minQuantity: z.number().int().min(0).nullable().optional(),
+            idealQuantity: z.number().int().min(0).nullable().optional(),
+            requiresExpiration: z.boolean().optional(),
           }),
           response: {
             204: z.null(),
@@ -68,8 +72,18 @@ export async function updateItem(app: FastifyInstance) {
           )
         }
 
-        const { name, description, value, categoryId, sectorId, quantity } =
-          request.body
+        const {
+          name,
+          description,
+          value,
+          categoryId,
+          sectorId,
+          quantity,
+          unitOfMeasure,
+          minQuantity,
+          idealQuantity,
+          requiresExpiration,
+        } = request.body
 
         if (categoryId) {
           try {
@@ -112,6 +126,12 @@ export async function updateItem(app: FastifyInstance) {
                   : (targetItem as any).categoryId,
               sectorId: sectorId !== undefined ? sectorId : targetItem.sectorId,
               quantity: quantity !== undefined ? quantity : targetItem.quantity,
+              ...(unitOfMeasure !== undefined ? { unitOfMeasure } : {}),
+              ...(minQuantity !== undefined ? { minQuantity } : {}),
+              ...(idealQuantity !== undefined ? { idealQuantity } : {}),
+              ...(requiresExpiration !== undefined
+                ? { requiresExpiration }
+                : {}),
             },
           })
         } catch (dbError) {
@@ -126,6 +146,12 @@ export async function updateItem(app: FastifyInstance) {
                   : targetItem.description,
               sectorId: sectorId !== undefined ? sectorId : targetItem.sectorId,
               quantity: quantity !== undefined ? quantity : targetItem.quantity,
+              ...(unitOfMeasure !== undefined ? { unitOfMeasure } : {}),
+              ...(minQuantity !== undefined ? { minQuantity } : {}),
+              ...(idealQuantity !== undefined ? { idealQuantity } : {}),
+              ...(requiresExpiration !== undefined
+                ? { requiresExpiration }
+                : {}),
             },
           })
         }

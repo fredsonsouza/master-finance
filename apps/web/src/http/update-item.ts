@@ -8,6 +8,10 @@ interface UpdateItemRequest {
   categoryId?: string | null
   sectorId?: string | null
   quantity?: number
+  unitOfMeasure?: string
+  minQuantity?: number | null
+  idealQuantity?: number | null
+  requiresExpiration?: boolean
 }
 
 export async function updateItem(token: string, data: UpdateItemRequest) {

@@ -4,8 +4,30 @@ import { auth } from '@/auth/auth'
 import { createCategory } from '@/http/create-category'
 import { createItem } from '@/http/create-item'
 import { getItems } from '@/http/get-items'
+import {
+  createItemVariant,
+  deleteItemVariant,
+  getItemBatches,
+  updateItemVariant,
+} from '@/http/stock-inventory'
 import { updateItem } from '@/http/update-item'
 import { revalidatePath } from 'next/cache'
+
+async function extractErrorMessage(err: unknown, fallback: string) {
+  if (err && typeof err === 'object') {
+    if ('response' in err) {
+      try {
+        const response = (err as { response: Response }).response
+        const errorData = await response.json()
+        if (errorData.message) return String(errorData.message)
+        if (errorData.error) return String(errorData.error)
+      } catch {}
+    } else if ('message' in err && typeof (err as any).message === 'string') {
+      return (err as any).message
+    }
+  }
+  return fallback
+}
 
 export async function fetchItemsAction(params?: {
   search?: string | null
@@ -20,7 +42,7 @@ export async function fetchItemsAction(params?: {
   try {
     const data = await getItems(token, params)
     return { success: true, data, message: null }
-  } catch (err: unknown) {
+  } catch {
     return { success: false, data: null, message: 'Erro ao buscar itens.' }
   }
 }
@@ -36,19 +58,10 @@ export async function createCategoryAction(name: string) {
     return { success: true, category: res.category, message: null }
   } catch (err: unknown) {
     console.error('[createCategoryAction error]:', err)
-    let errorMessage = 'Erro ao criar categoria.'
-    if (err && typeof err === 'object') {
-      if ('response' in err) {
-        try {
-          const response = (err as any).response
-          const errorData = await response.json()
-          if (errorData.message) errorMessage = errorData.message
-          else if (errorData.error) errorMessage = errorData.error
-        } catch {}
-      } else if ('message' in err && typeof (err as any).message === 'string') {
-        errorMessage = (err as any).message
-      }
-    }
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao criar categoria.'
+    )
     return { success: false, category: null, message: errorMessage }
   }
 }
@@ -69,6 +82,16 @@ export async function createItemAction(data: FormData) {
   const rawValue = data.get('value') as string | undefined
   const value = rawValue ? Number(rawValue.replace(/\D/g, '')) / 100 : 0
 
+  const unitOfMeasure = ((data.get('unitOfMeasure') as string) || 'UN').trim()
+  const rawMinQty = (data.get('minQuantity') as string | null)?.trim()
+  const rawIdealQty = (data.get('idealQuantity') as string | null)?.trim()
+  const requiresExpiration = data.get('requiresExpiration') === 'true'
+  const initialBrandName = (
+    data.get('initialBrandName') as string | null
+  )?.trim()
+  const initialEan = (data.get('initialEan') as string | null)?.trim()
+  const initialSku = (data.get('initialSku') as string | null)?.trim()
+
   try {
     await createItem(token, {
       name,
@@ -76,6 +99,19 @@ export async function createItemAction(data: FormData) {
       categoryId,
       value,
       quantity: quantity ? Number(quantity) : 0,
+      unitOfMeasure: unitOfMeasure || 'UN',
+      minQuantity:
+        rawMinQty && !Number.isNaN(Number(rawMinQty))
+          ? Number(rawMinQty)
+          : null,
+      idealQuantity:
+        rawIdealQty && !Number.isNaN(Number(rawIdealQty))
+          ? Number(rawIdealQty)
+          : null,
+      requiresExpiration,
+      initialBrandName: initialBrandName || undefined,
+      initialEan: initialEan || null,
+      initialSku: initialSku || null,
     })
 
     revalidatePath('/items')
@@ -83,19 +119,10 @@ export async function createItemAction(data: FormData) {
     return { success: true, message: null }
   } catch (err: unknown) {
     console.error('[createItemAction error]:', err)
-    let errorMessage = 'Erro ao criar item no catálogo.'
-    if (err && typeof err === 'object') {
-      if ('response' in err) {
-        try {
-          const response = (err as any).response
-          const errorData = await response.json()
-          if (errorData.message) errorMessage = errorData.message
-          else if (errorData.error) errorMessage = errorData.error
-        } catch {}
-      } else if ('message' in err && typeof (err as any).message === 'string') {
-        errorMessage = (err as any).message
-      }
-    }
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao criar item no catálogo.'
+    )
     return { success: false, message: errorMessage }
   }
 }
@@ -120,6 +147,11 @@ export async function updateItemAction(data: FormData) {
       ? Number(rawValue.replace(/\D/g, '')) / 100
       : undefined
 
+  const unitOfMeasure = (data.get('unitOfMeasure') as string | null)?.trim()
+  const rawMinQty = (data.get('minQuantity') as string | null)?.trim()
+  const rawIdealQty = (data.get('idealQuantity') as string | null)?.trim()
+  const requiresExpiration = data.get('requiresExpiration') === 'true'
+
   try {
     await updateItem(token, {
       id,
@@ -131,6 +163,16 @@ export async function updateItemAction(data: FormData) {
         quantity !== undefined && quantity !== ''
           ? Number(quantity)
           : undefined,
+      unitOfMeasure: unitOfMeasure || undefined,
+      minQuantity:
+        rawMinQty === '' || rawMinQty === null || rawMinQty === undefined
+          ? null
+          : Number(rawMinQty),
+      idealQuantity:
+        rawIdealQty === '' || rawIdealQty === null || rawIdealQty === undefined
+          ? null
+          : Number(rawIdealQty),
+      requiresExpiration,
     })
 
     revalidatePath('/items')
@@ -138,19 +180,101 @@ export async function updateItemAction(data: FormData) {
     return { success: true, message: null }
   } catch (err: unknown) {
     console.error('[updateItemAction error]:', err)
-    let errorMessage = 'Erro ao atualizar item no catálogo.'
-    if (err && typeof err === 'object') {
-      if ('response' in err) {
-        try {
-          const response = (err as any).response
-          const errorData = await response.json()
-          if (errorData.message) errorMessage = errorData.message
-          else if (errorData.error) errorMessage = errorData.error
-        } catch {}
-      } else if ('message' in err && typeof (err as any).message === 'string') {
-        errorMessage = (err as any).message
-      }
-    }
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao atualizar item no catálogo.'
+    )
+    return { success: false, message: errorMessage }
+  }
+}
+
+export async function fetchItemBatchesAction(
+  itemId: string,
+  params?: { unitId?: string | null; includeEmpty?: boolean }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getItemBatches(token, itemId, params)
+    return { success: true, data, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao carregar marcas e lotes do item.'
+    )
+    return { success: false, data: null, message: errorMessage }
+  }
+}
+
+export async function createItemVariantAction(
+  itemId: string,
+  body: {
+    brandName: string
+    sku?: string | null
+    ean?: string | null
+    ncm?: string | null
+  }
+) {
+  const { token } = await auth()
+  if (!token)
+    return { success: false, variant: null, message: 'Não autenticado' }
+
+  try {
+    const res = await createItemVariant(token, itemId, body)
+    revalidatePath('/items')
+    return { success: true, variant: res.variant, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao cadastrar marca/sub-item.'
+    )
+    return { success: false, variant: null, message: errorMessage }
+  }
+}
+
+export async function updateItemVariantAction(
+  itemId: string,
+  variantId: string,
+  body: {
+    brandName?: string
+    sku?: string | null
+    ean?: string | null
+    ncm?: string | null
+  }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await updateItemVariant(token, itemId, variantId, body)
+    revalidatePath('/items')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao atualizar marca/sub-item.'
+    )
+    return { success: false, message: errorMessage }
+  }
+}
+
+export async function deleteItemVariantAction(
+  itemId: string,
+  variantId: string
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await deleteItemVariant(token, itemId, variantId)
+    revalidatePath('/items')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao remover marca/sub-item.'
+    )
     return { success: false, message: errorMessage }
   }
 }

@@ -24,6 +24,8 @@ export async function logAction({
     | 'EMPLOYEE'
     | 'EMPLOYEE_REQUEST'
     | 'EMPLOYEE_SUBMISSION'
+    | 'STOCK_MOVEMENT'
+    | 'STOCK_REQUESTER'
   resourceId?: string
   details: string
   tx?: any

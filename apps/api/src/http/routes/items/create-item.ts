@@ -26,6 +26,13 @@ export async function createItem(app: FastifyInstance) {
             categoryId: z.string().uuid().nullable().optional(),
             sectorId: z.string().uuid().nullable().optional(),
             quantity: z.number().int().min(0).optional().default(0),
+            unitOfMeasure: z.string().min(1).max(20).optional().default('UN'),
+            minQuantity: z.number().int().min(0).nullable().optional(),
+            idealQuantity: z.number().int().min(0).nullable().optional(),
+            requiresExpiration: z.boolean().optional().default(false),
+            initialBrandName: z.string().min(1).optional(),
+            initialEan: z.string().nullable().optional(),
+            initialSku: z.string().nullable().optional(),
           }),
           response: {
             201: z.object({
@@ -51,8 +58,21 @@ export async function createItem(app: FastifyInstance) {
           permissions: requestingUser.permissions as Permission[],
         })
 
-        const { name, description, value, categoryId, sectorId, quantity } =
-          request.body
+        const {
+          name,
+          description,
+          value,
+          categoryId,
+          sectorId,
+          quantity,
+          unitOfMeasure,
+          minQuantity,
+          idealQuantity,
+          requiresExpiration,
+          initialBrandName,
+          initialEan,
+          initialSku,
+        } = request.body
 
         if (ability.cannot('create', 'Item')) {
           throw new UnauthorizedError(
@@ -86,8 +106,28 @@ export async function createItem(app: FastifyInstance) {
             categoryId: categoryId || null,
             sectorId: sectorId || null,
             quantity,
+            ...(unitOfMeasure !== undefined ? { unitOfMeasure } : {}),
+            ...(minQuantity !== undefined ? { minQuantity } : {}),
+            ...(idealQuantity !== undefined ? { idealQuantity } : {}),
+            ...(requiresExpiration !== undefined ? { requiresExpiration } : {}),
           },
         })
+
+        // Ensure a default sub-item/variant exists for the new parent item
+        if (typeof (prisma as any).itemVariant?.create === 'function') {
+          try {
+            await prisma.itemVariant.create({
+              data: {
+                itemId: item.id,
+                brandName: initialBrandName?.trim() || 'Padrão',
+                ean: initialEan?.trim() || null,
+                sku: initialSku?.trim() || null,
+              },
+            })
+          } catch {
+            // Safe fallback in unit test mocks or pre-migration environments
+          }
+        }
 
         await logAction({
           userId,

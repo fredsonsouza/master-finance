@@ -1,15 +1,29 @@
 import { api } from './api-client'
 
+export interface ItemVariantSummary {
+  id: string
+  brandName: string
+  sku: string | null
+  ean: string | null
+  ncm: string | null
+  active: boolean
+}
+
 export interface Item {
   id: string
   name: string
   description: string | null
   value: number
   quantity: number
+  unitOfMeasure?: string
+  minQuantity?: number | null
+  idealQuantity?: number | null
+  requiresExpiration?: boolean
   categoryId?: string | null
   sectorId?: string | null
   createdAt: string
   updatedAt: string
+  variants?: ItemVariantSummary[]
   category?: {
     id: string
     name: string

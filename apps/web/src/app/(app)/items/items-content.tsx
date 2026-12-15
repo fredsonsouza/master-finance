@@ -5,10 +5,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Category } from '@/http/get-categories'
 import type { Item, ItemPagination } from '@/http/get-items'
+import type { Unit } from '@/http/get-units'
 import {
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
-  Filter,
   Loader2,
   Search,
   Tag,
@@ -17,12 +18,14 @@ import {
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { fetchItemsAction } from './actions'
+import { ItemVariantsLotsDialog } from './item-variants-lots-dialog'
 import { UpdateItemDialog } from './update-item-dialog'
 
 interface Props {
   initialItems: Item[]
   initialPagination: ItemPagination
   categories: Category[]
+  units: Unit[]
   canManage: boolean
 }
 
@@ -30,6 +33,7 @@ export function ItemsContent({
   initialItems,
   initialPagination,
   categories,
+  units,
   canManage,
 }: Props) {
   const [items, setItems] = useState<Item[]>(initialItems)
@@ -97,7 +101,7 @@ export function ItemsContent({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Buscar por nome do item ou descrição..."
+                placeholder="Buscar por nome do item, marca, EAN ou SKU..."
                 className="pl-9 h-10 text-sm bg-surface-container-lowest focus:ring-primary"
               />
               {searchInput && (
@@ -205,75 +209,131 @@ export function ItemsContent({
                 <table className="w-full text-left text-sm">
                   <thead className="bg-surface-container-highest text-on-surface text-xs uppercase">
                     <tr>
-                      <th className="px-6 py-3 font-semibold">Nome</th>
-                      <th className="px-6 py-3 font-semibold">Descrição</th>
-                      <th className="px-6 py-3 font-semibold">Categoria</th>
-                      <th className="px-6 py-3 text-right font-semibold">
-                        Valor Unit.
+                      <th className="px-5 py-3 font-semibold">
+                        Item Pai / Marcas
                       </th>
-                      <th className="px-6 py-3 text-right font-semibold">
-                        Qtd. Inicial
+                      <th className="px-4 py-3 font-semibold">Categoria</th>
+                      <th className="px-4 py-3 font-semibold">Unid. / Mín.</th>
+                      <th className="px-4 py-3 text-right font-semibold">
+                        Custo Ref.
                       </th>
-                      <th className="px-6 py-3 text-right font-semibold">
-                        Data de Cadastro
+                      <th className="px-4 py-3 text-right font-semibold">
+                        Ações
                       </th>
-                      {canManage && (
-                        <th className="px-6 py-3 text-right font-semibold">
-                          Ações
-                        </th>
-                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-surface-container divide-y">
-                    {items.map((item) => (
-                      <tr
-                        key={item.id}
-                        className="hover:bg-surface-container-lowest transition-colors"
-                      >
-                        <td className="px-6 py-4 font-medium">{item.name}</td>
-                        <td className="text-on-surface-variant px-6 py-4">
-                          {item.description || '-'}
-                        </td>
-                        <td className="px-6 py-4">
-                          {item.category?.name ? (
-                            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-                              {item.category.name}
-                            </span>
-                          ) : (
-                            <span className="text-on-surface-variant text-xs italic">
-                              Sem Categoria
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-right font-semibold text-emerald-600 dark:text-emerald-400">
-                          {item.value > 0
-                            ? new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(item.value)
-                            : 'R$ 0,00'}
-                        </td>
-                        <td className="px-6 py-4 text-right font-semibold">
-                          {item.quantity}
-                        </td>
-                        <td className="px-6 py-4 text-right whitespace-nowrap text-xs text-on-surface-variant">
-                          {new Date(item.createdAt).toLocaleDateString('pt-BR')}
-                        </td>
-                        {canManage && (
-                          <td className="px-6 py-4 text-right">
-                            <UpdateItemDialog
-                              item={item}
-                              categories={categories}
-                            />
+                    {items.map((item) => {
+                      const brandPreview = (item.variants || [])
+                        .map((v) => v.brandName)
+                        .slice(0, 3)
+                        .join(', ')
+                      const extraBrands = Math.max(
+                        0,
+                        (item.variants?.length ?? 0) - 3
+                      )
+
+                      return (
+                        <tr
+                          key={item.id}
+                          className="hover:bg-surface-container-lowest transition-colors"
+                        >
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-on-surface">
+                                {item.name}
+                              </span>
+                              {item.requiresExpiration && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold"
+                                  title="Item perecível — controla data de validade"
+                                >
+                                  <CalendarClock className="h-3 w-3" />
+                                  Validade
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-on-surface-variant mt-0.5 flex flex-wrap items-center gap-x-2">
+                              {brandPreview && (
+                                <span>
+                                  Marcas:{' '}
+                                  <strong className="font-medium text-on-surface">
+                                    {brandPreview}
+                                    {extraBrands > 0 ? ` +${extraBrands}` : ''}
+                                  </strong>
+                                </span>
+                              )}
+                              {item.description && (
+                                <span className="truncate max-w-md opacity-80">
+                                  • {item.description}
+                                </span>
+                              )}
+                            </div>
                           </td>
-                        )}
-                      </tr>
-                    ))}
+                          <td className="px-4 py-3.5">
+                            {item.category?.name ? (
+                              <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+                                {item.category.name}
+                              </span>
+                            ) : (
+                              <span className="text-on-surface-variant text-xs italic">
+                                Sem Categoria
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono font-bold text-on-surface">
+                                {item.unitOfMeasure || 'UN'}
+                              </span>
+                              {item.minQuantity !== null &&
+                                item.minQuantity !== undefined && (
+                                  <span className="text-on-surface-variant">
+                                    Mín: <strong>{item.minQuantity}</strong>
+                                  </span>
+                                )}
+                              {item.idealQuantity !== null &&
+                                item.idealQuantity !== undefined && (
+                                  <span className="text-on-surface-variant">
+                                    / Ideal:{' '}
+                                    <strong>{item.idealQuantity}</strong>
+                                  </span>
+                                )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                            {item.value > 0
+                              ? new Intl.NumberFormat('pt-BR', {
+                                  style: 'currency',
+                                  currency: 'BRL',
+                                }).format(item.value)
+                              : 'R$ 0,00'}
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <ItemVariantsLotsDialog
+                                item={item}
+                                units={units}
+                                canManage={canManage}
+                                onChanged={() => loadPage(pagination.page)}
+                              />
+                              {canManage && (
+                                <UpdateItemDialog
+                                  item={item}
+                                  categories={categories}
+                                  onUpdated={() => loadPage(pagination.page)}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
 
-              {/* PAGINATION CONTROLS (20 items per page) */}
+              {/* PAGINATION CONTROLS */}
               {pagination.totalPages > 1 && (
                 <div className="flex items-center justify-between pt-4 border-t border-outline/20 text-xs">
                   <div className="text-on-surface-variant font-medium">
