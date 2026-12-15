@@ -88,6 +88,7 @@ export async function getExecutiveReports(app: FastifyInstance) {
             item: {
               select: { name: true, sector: { select: { name: true } } },
             },
+            sector: { select: { name: true } },
             unit: { select: { name: true } },
           },
         })
@@ -128,8 +129,8 @@ export async function getExecutiveReports(app: FastifyInstance) {
             iMap.cost += val
             iMap.quantity += tx.quantity
 
-            // Sectors
-            const sName = tx.item.sector?.name || 'Sem Setor'
+            // Sectors (prefer actual exit transaction sector, fallback to item default sector)
+            const sName = tx.sector?.name || tx.item.sector?.name || 'Sem Setor'
             if (!sectorMap.has(sName)) {
               sectorMap.set(sName, { name: sName, cost: 0 })
             }

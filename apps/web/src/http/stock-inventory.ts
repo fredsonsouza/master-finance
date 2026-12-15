@@ -767,3 +767,305 @@ export async function deleteStockMovement(token: string, id: string) {
     headers: { Authorization: `Bearer ${token}` },
   })
 }
+
+// --- Phase 3: Alerts, Expiration Audit, Stock Levels, Usage & Partner Statement ---
+
+export interface StockAlertsSummaryResponse {
+  expiredBatchesCount: number
+  expiringSoonCount: number
+  lowStockItemsCount: number
+  totalAlertsCount: number
+  urgentBatches: {
+    batchId: string
+    itemId: string
+    itemName: string
+    brandName: string
+    unitName: string
+    batchNumber: string | null
+    expirationDate: string | null
+    currentQuantity: number
+    unitOfMeasure: string
+    expirationStatus: 'EXPIRED' | 'EXPIRING_SOON'
+    daysUntilExpiration: number | null
+  }[]
+  lowStockItems: {
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    currentStock: number
+    minQuantity: number
+    idealQuantity: number | null
+  }[]
+}
+
+export type ExpirationBucket =
+  | 'EXPIRED'
+  | 'EXPIRING_30'
+  | 'EXPIRING_60'
+  | 'OK'
+  | 'NO_EXPIRATION'
+
+export interface StockExpirationAuditResponse {
+  summary: {
+    expiredCount: number
+    expiring30Count: number
+    expiring60Count: number
+    okCount: number
+    noExpirationCount: number
+    totalQuantity: number
+    totalValue: number
+    atRiskValue: number
+  }
+  batches: {
+    batchId: string
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    categoryName: string | null
+    variantId: string
+    brandName: string
+    unitId: string
+    unitName: string
+    supplierName: string | null
+    batchNumber: string | null
+    manufacturedAt: string | null
+    expirationDate: string | null
+    currentQuantity: number
+    unitCost: number
+    totalValue: number
+    expirationBucket: ExpirationBucket
+    daysUntilExpiration: number | null
+  }[]
+}
+
+export type StockLevelStatus =
+  | 'BELOW_MIN'
+  | 'BELOW_IDEAL'
+  | 'OK'
+  | 'UNCONFIGURED'
+
+export interface StockLevelsAuditResponse {
+  summary: {
+    belowMinCount: number
+    belowIdealCount: number
+    okCount: number
+    unconfiguredCount: number
+  }
+  items: {
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    categoryName: string | null
+    currentStock: number
+    minQuantity: number | null
+    idealQuantity: number | null
+    suggestedOrderQty: number
+    levelStatus: StockLevelStatus
+  }[]
+}
+
+export interface StockUsageReportResponse {
+  summary: {
+    totalLines: number
+    totalQuantity: number
+    totalCost: number
+    totalValue: number
+  }
+  bySector: { name: string; quantity: number; totalValue: number }[]
+  byCategory: { name: string; quantity: number; totalValue: number }[]
+  lines: {
+    id: string
+    date: string
+    movementCode: string | null
+    operationKind: string
+    unitName: string
+    destinationUnitName: string | null
+    sectorName: string
+    partnerName: string | null
+    requesterName: string | null
+    itemName: string
+    unitOfMeasure: string
+    categoryName: string | null
+    brandName: string
+    batchNumber: string | null
+    expirationDate: string | null
+    quantity: number
+    unitCost: number
+    markupPercent: number | null
+    unitValue: number
+    totalCost: number
+    totalValue: number
+    expiredOverrideConfirmed: boolean
+  }[]
+}
+
+export interface PartnerStatementReportResponse {
+  summary: {
+    movementsCount: number
+    linesCount: number
+    totalQuantity: number
+    totalCost: number
+    totalCharged: number
+    totalMargin: number
+  }
+  byPartner: {
+    partnerId: string
+    partnerName: string
+    partnerDocument: string | null
+    movementsCount: number
+    totalQuantity: number
+    totalCost: number
+    totalCharged: number
+    totalMargin: number
+  }[]
+  lines: {
+    id: string
+    date: string
+    movementCode: string
+    partnerId: string
+    partnerName: string
+    unitName: string
+    requesterName: string | null
+    itemName: string
+    unitOfMeasure: string
+    brandName: string
+    batchNumber: string | null
+    expirationDate: string | null
+    quantity: number
+    unitCost: number
+    markupPercent: number
+    saleUnitPrice: number
+    totalCost: number
+    totalCharged: number
+    marginValue: number
+  }[]
+}
+
+export async function getStockAlertsSummary(
+  token: string,
+  unitId?: string | null
+) {
+  return api
+    .get('stock/alerts/summary', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams: unitId ? { unitId } : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<StockAlertsSummaryResponse>()
+}
+
+export async function getStockExpirationAudit(
+  token: string,
+  params?: {
+    unitId?: string | null
+    categoryId?: string | null
+    itemId?: string | null
+    status?: 'ALL' | ExpirationBucket
+    search?: string | null
+    includeEmpty?: boolean
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.categoryId) searchParams.categoryId = params.categoryId
+  if (params?.itemId) searchParams.itemId = params.itemId
+  if (params?.status) searchParams.status = params.status
+  if (params?.search) searchParams.search = params.search
+  if (params?.includeEmpty !== undefined) {
+    searchParams.includeEmpty = params.includeEmpty ? 'true' : 'false'
+  }
+
+  return api
+    .get('stock/audit/expirations', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<StockExpirationAuditResponse>()
+}
+
+export async function getStockLevelsAudit(
+  token: string,
+  params?: {
+    unitId?: string | null
+    categoryId?: string | null
+    levelStatus?: 'ALL' | StockLevelStatus
+    search?: string | null
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.categoryId) searchParams.categoryId = params.categoryId
+  if (params?.levelStatus) searchParams.levelStatus = params.levelStatus
+  if (params?.search) searchParams.search = params.search
+
+  return api
+    .get('stock/audit/levels', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<StockLevelsAuditResponse>()
+}
+
+export async function getStockUsageReport(
+  token: string,
+  params?: {
+    startDate?: string | null
+    endDate?: string | null
+    unitId?: string | null
+    sectorId?: string | null
+    categoryId?: string | null
+    itemId?: string | null
+    partnerId?: string | null
+    operationKind?: 'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER'
+    search?: string | null
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.startDate) searchParams.startDate = params.startDate
+  if (params?.endDate) searchParams.endDate = params.endDate
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.sectorId) searchParams.sectorId = params.sectorId
+  if (params?.categoryId) searchParams.categoryId = params.categoryId
+  if (params?.itemId) searchParams.itemId = params.itemId
+  if (params?.partnerId) searchParams.partnerId = params.partnerId
+  if (params?.operationKind) searchParams.operationKind = params.operationKind
+  if (params?.search) searchParams.search = params.search
+
+  return api
+    .get('stock/reports/usage', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<StockUsageReportResponse>()
+}
+
+export async function getPartnerStatementReport(
+  token: string,
+  params?: {
+    partnerId?: string | null
+    unitId?: string | null
+    startDate?: string | null
+    endDate?: string | null
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.partnerId) searchParams.partnerId = params.partnerId
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.startDate) searchParams.startDate = params.startDate
+  if (params?.endDate) searchParams.endDate = params.endDate
+
+  return api
+    .get('stock/reports/partner-statement', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<PartnerStatementReportResponse>()
+}

@@ -5,6 +5,7 @@ import {
   BarChart3,
   Boxes,
   Cake,
+  CalendarClock,
   ChevronDown,
   CircleDollarSign,
   FileCheck2,
@@ -32,6 +33,7 @@ interface SidebarNavProps {
   canViewStock: boolean
   canViewTransactions: boolean
   canViewItems: boolean
+  canViewStockAudit: boolean
   canViewFinancial: boolean
   canViewEvaluations: boolean
   canViewCollections: boolean
@@ -48,6 +50,7 @@ export function SidebarNav({
   canViewStock,
   canViewTransactions,
   canViewItems,
+  canViewStockAudit,
   canViewFinancial,
   canViewEvaluations,
   canViewCollections,
@@ -63,6 +66,7 @@ export function SidebarNav({
   const isStockActive =
     pathname.startsWith('/transactions') ||
     pathname.startsWith('/items') ||
+    pathname.startsWith('/stock-audit') ||
     pathname.startsWith('/reports')
   const isFinancialActive = pathname.startsWith('/cash-closures')
   const isEmployeesActive = pathname.startsWith('/employees')
@@ -150,6 +154,19 @@ export function SidebarNav({
                 >
                   <Package className="h-3.5 w-3.5 shrink-0" />
                   <span>Catálogo de Itens</span>
+                </Link>
+              )}
+              {canViewStockAudit && (
+                <Link
+                  href="/stock-audit"
+                  className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    pathname.startsWith('/stock-audit')
+                      ? 'bg-primary/15 text-primary font-semibold'
+                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                  }`}
+                >
+                  <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                  <span>Validades & Estoque</span>
                 </Link>
               )}
               {canViewReports && (

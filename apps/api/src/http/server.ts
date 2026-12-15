@@ -62,6 +62,7 @@ import { getDashboardMetrics } from './routes/metrics/get-dashboard-metrics'
 import { getExecutiveReports } from './routes/metrics/get-executive-reports'
 import { getSummary } from './routes/metrics/get-summary'
 import { getTopItems } from './routes/metrics/get-top-items'
+import { stockReportsRoutes } from './routes/metrics/stock-reports'
 
 import { changeCashClosureStatus } from './routes/cash-closures/change-cash-closure-status'
 import { createCashClosure } from './routes/cash-closures/create-cash-closure'
@@ -207,6 +208,7 @@ app.register(getTopItems)
 app.register(getDashboardMetrics)
 app.register(getExecutiveReports)
 app.register(getCollectionsReports)
+app.register(stockReportsRoutes)
 
 app.register(createCashClosure)
 app.register(getCashClosures)

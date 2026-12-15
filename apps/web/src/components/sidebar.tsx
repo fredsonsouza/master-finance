@@ -17,8 +17,16 @@ export async function Sidebar() {
   const canViewReports = hasAnyPermission(user, [
     'reports:view',
     'collections:manage',
+    'transactions:manage',
+    'items:manage',
   ])
-  const canViewStock = canViewTransactions || canViewItems || canViewReports
+  const canViewStockAudit = hasAnyPermission(user, [
+    'transactions:manage',
+    'items:manage',
+    'reports:view',
+  ])
+  const canViewStock =
+    canViewTransactions || canViewItems || canViewReports || canViewStockAudit
   const canViewFinancial = hasAnyPermission(user, [
     'cash_closures:create',
     'cash_closures:manage',
@@ -33,6 +41,7 @@ export async function Sidebar() {
   ])
   const onlyCollectionsReports =
     !hasPermission(user, 'reports:view') &&
+    !hasAnyPermission(user, ['transactions:manage', 'items:manage']) &&
     hasPermission(user, 'collections:manage')
   const canManageEmployees = hasPermission(user, 'employees:manage')
   const canManageBirthdays = hasPermission(user, 'birthdays:manage')
@@ -56,6 +65,7 @@ export async function Sidebar() {
         canViewStock={canViewStock}
         canViewTransactions={canViewTransactions}
         canViewItems={canViewItems}
+        canViewStockAudit={canViewStockAudit}
         canViewFinancial={canViewFinancial}
         canViewEvaluations={canViewEvaluations}
         canViewCollections={canViewCollections}
