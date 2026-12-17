@@ -7,6 +7,7 @@ export const env = createEnv({
     DATABASE_URL: z.url(),
 
     JWT_SECRET: z.string(),
+    FISCAL_ENCRYPTION_KEY: z.string().min(32).optional(),
   },
   client: {},
   shared: {},
@@ -15,6 +16,7 @@ export const env = createEnv({
     DATABASE_URL: process.env.DATABASE_URL,
 
     JWT_SECRET: process.env.JWT_SECRET,
+    FISCAL_ENCRYPTION_KEY: process.env.FISCAL_ENCRYPTION_KEY,
   },
   emptyStringAsUndefined: true,
 })

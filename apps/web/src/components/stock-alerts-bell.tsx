@@ -6,7 +6,9 @@ import {
   CalendarClock,
   ChevronRight,
   ClipboardList,
+  Inbox,
   PackageMinus,
+  ShieldAlert,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
@@ -119,6 +121,40 @@ export function StockAlertsBell({ summary }: Props) {
                       </span>
                     </div>
                     <ChevronRight className="h-4 w-4 text-primary shrink-0" />
+                  </Link>
+                )}
+
+                {(summary.sefazReadyToImportCount ?? 0) > 0 && (
+                  <Link
+                    href="/nfe-inbox"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center justify-between gap-2 p-3 bg-emerald-500/5 hover:bg-emerald-500/10 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      <Inbox className="h-4 w-4 shrink-0" />
+                      <span>
+                        {summary.sefazReadyToImportCount} NF-e(s) na Caixa SEFAZ
+                        pronta(s) p/ importar
+                      </span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-emerald-600 shrink-0" />
+                  </Link>
+                )}
+
+                {(summary.expiringCertificatesCount ?? 0) > 0 && (
+                  <Link
+                    href="/settings"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center justify-between gap-2 p-3 bg-rose-500/5 hover:bg-rose-500/10 transition-colors"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                      <ShieldAlert className="h-4 w-4 shrink-0" />
+                      <span>
+                        {summary.expiringCertificatesCount} Certificado(s) A1
+                        SEFAZ vencendo/vencido(s)
+                      </span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-rose-600 shrink-0" />
                   </Link>
                 )}
 

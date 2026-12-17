@@ -26,6 +26,122 @@ function parseOptionalDate(val?: string | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+export async function enrichParsedNfeForImport(xmlContent: string) {
+  let parsed: ReturnType<typeof parseNfeXml>
+  try {
+    parsed = parseNfeXml(xmlContent)
+  } catch (err) {
+    throw new BadRequestError(
+      err instanceof Error
+        ? err.message
+        : 'Erro ao interpretar arquivo XML da NF-e.'
+    )
+  }
+
+  // Duplicate NF-e check
+  const existingMovement = await prisma.stockMovement.findUnique({
+    where: { nfeAccessKey: parsed.accessKey },
+    select: { id: true, code: true, date: true },
+  })
+
+  // Existing supplier + memorized product maps
+  const existingSupplier = await prisma.supplier.findUnique({
+    where: { cnpj: parsed.supplier.cnpj },
+    include: {
+      productMaps: {
+        include: {
+          variant: {
+            include: {
+              item: {
+                select: { id: true, name: true, unitOfMeasure: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  const mapByCProd = new Map(
+    (existingSupplier?.productMaps || []).map((m) => [m.supplierProductCode, m])
+  )
+
+  // Fallback lookup by EAN across all active variants
+  const eans = parsed.items
+    .map((i) => i.cEAN)
+    .filter((e): e is string => Boolean(e))
+  const eanVariants =
+    eans.length > 0
+      ? await prisma.itemVariant.findMany({
+          where: { active: true, ean: { in: eans } },
+          include: {
+            item: {
+              select: { id: true, name: true, unitOfMeasure: true },
+            },
+          },
+        })
+      : []
+  const variantByEan = new Map(
+    eanVariants.filter((v) => v.ean).map((v) => [v.ean as string, v])
+  )
+
+  const enrichedItems = parsed.items.map((item) => {
+    const memorized = mapByCProd.get(item.cProd)
+    if (memorized?.variant.active) {
+      return {
+        ...item,
+        suggestedMapping: {
+          source: 'supplier_map' as const,
+          itemId: memorized.variant.item.id,
+          itemName: memorized.variant.item.name,
+          unitOfMeasure: memorized.variant.item.unitOfMeasure,
+          variantId: memorized.variant.id,
+          brandName: memorized.variant.brandName,
+          conversionFactor: memorized.conversionFactor,
+        },
+      }
+    }
+
+    if (item.cEAN && variantByEan.has(item.cEAN)) {
+      const v = variantByEan.get(item.cEAN)!
+      return {
+        ...item,
+        suggestedMapping: {
+          source: 'ean' as const,
+          itemId: v.item.id,
+          itemName: v.item.name,
+          unitOfMeasure: v.item.unitOfMeasure,
+          variantId: v.id,
+          brandName: v.brandName,
+          conversionFactor: 1,
+        },
+      }
+    }
+
+    return {
+      ...item,
+      suggestedMapping: null,
+    }
+  })
+
+  return {
+    alreadyImported: Boolean(existingMovement),
+    existingMovement,
+    existingSupplier: existingSupplier
+      ? {
+          id: existingSupplier.id,
+          cnpj: existingSupplier.cnpj,
+          legalName: existingSupplier.legalName,
+          tradeName: existingSupplier.tradeName,
+        }
+      : null,
+    parsed: {
+      ...parsed,
+      items: enrichedItems,
+    },
+  }
+}
+
 export async function nfeImportRoutes(app: FastifyInstance) {
   // Step 1: Parse NF-e XML and return memorized supplier mappings + duplicate check
   app
@@ -145,122 +261,8 @@ export async function nfeImportRoutes(app: FastifyInstance) {
           )
         }
 
-        let parsed: ReturnType<typeof parseNfeXml>
-        try {
-          parsed = parseNfeXml(request.body.xmlContent)
-        } catch (err) {
-          throw new BadRequestError(
-            err instanceof Error
-              ? err.message
-              : 'Erro ao interpretar arquivo XML da NF-e.'
-          )
-        }
-
-        // Duplicate NF-e check
-        const existingMovement = await prisma.stockMovement.findUnique({
-          where: { nfeAccessKey: parsed.accessKey },
-          select: { id: true, code: true, date: true },
-        })
-
-        // Existing supplier + memorized product maps
-        const existingSupplier = await prisma.supplier.findUnique({
-          where: { cnpj: parsed.supplier.cnpj },
-          include: {
-            productMaps: {
-              include: {
-                variant: {
-                  include: {
-                    item: {
-                      select: { id: true, name: true, unitOfMeasure: true },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        })
-
-        const mapByCProd = new Map(
-          (existingSupplier?.productMaps || []).map((m) => [
-            m.supplierProductCode,
-            m,
-          ])
-        )
-
-        // Fallback lookup by EAN across all active variants
-        const eans = parsed.items
-          .map((i) => i.cEAN)
-          .filter((e): e is string => Boolean(e))
-        const eanVariants =
-          eans.length > 0
-            ? await prisma.itemVariant.findMany({
-                where: { active: true, ean: { in: eans } },
-                include: {
-                  item: {
-                    select: { id: true, name: true, unitOfMeasure: true },
-                  },
-                },
-              })
-            : []
-        const variantByEan = new Map(
-          eanVariants.filter((v) => v.ean).map((v) => [v.ean as string, v])
-        )
-
-        const enrichedItems = parsed.items.map((item) => {
-          const memorized = mapByCProd.get(item.cProd)
-          if (memorized?.variant.active) {
-            return {
-              ...item,
-              suggestedMapping: {
-                source: 'supplier_map' as const,
-                itemId: memorized.variant.item.id,
-                itemName: memorized.variant.item.name,
-                unitOfMeasure: memorized.variant.item.unitOfMeasure,
-                variantId: memorized.variant.id,
-                brandName: memorized.variant.brandName,
-                conversionFactor: memorized.conversionFactor,
-              },
-            }
-          }
-
-          if (item.cEAN && variantByEan.has(item.cEAN)) {
-            const v = variantByEan.get(item.cEAN)!
-            return {
-              ...item,
-              suggestedMapping: {
-                source: 'ean' as const,
-                itemId: v.item.id,
-                itemName: v.item.name,
-                unitOfMeasure: v.item.unitOfMeasure,
-                variantId: v.id,
-                brandName: v.brandName,
-                conversionFactor: 1,
-              },
-            }
-          }
-
-          return {
-            ...item,
-            suggestedMapping: null,
-          }
-        })
-
-        return reply.status(200).send({
-          alreadyImported: Boolean(existingMovement),
-          existingMovement,
-          existingSupplier: existingSupplier
-            ? {
-                id: existingSupplier.id,
-                cnpj: existingSupplier.cnpj,
-                legalName: existingSupplier.legalName,
-                tradeName: existingSupplier.tradeName,
-              }
-            : null,
-          parsed: {
-            ...parsed,
-            items: enrichedItems,
-          },
-        })
+        const enriched = await enrichParsedNfeForImport(request.body.xmlContent)
+        return reply.status(200).send(enriched)
       }
     )
 
@@ -729,6 +731,19 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                 `${convertedQuantity}x ${resolvedItemName} (${resolvedBrandName})`
               )
             }
+          }
+
+          // Link matching SEFAZ Inbox document (if present) as IMPORTED automatically
+          if (
+            typeof (tx as any).sefazInboxDocument?.updateMany === 'function'
+          ) {
+            await tx.sefazInboxDocument.updateMany({
+              where: { accessKey: nfeAccessKey },
+              data: {
+                inboxStatus: 'IMPORTED',
+                importedMovementId: movement.id,
+              },
+            })
           }
 
           await logAction({

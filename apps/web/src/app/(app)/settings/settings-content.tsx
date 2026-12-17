@@ -17,6 +17,7 @@ import type { Category } from '@/http/get-categories'
 import type { Sector } from '@/http/get-sectors'
 import type { Unit } from '@/http/get-units'
 import type { User, UserPagination } from '@/http/get-users'
+import type { SefazCertificatesResponse } from '@/http/sefaz'
 import {
   DEPARTMENT_TYPE_LABELS,
   type DepartmentType,
@@ -60,6 +61,7 @@ import { CreateSectorDialog } from './create-sector-dialog'
 import { CreateUnitDialog } from './create-unit-dialog'
 import { CreateUserDialog } from './create-user-dialog'
 import { ResetPasswordDialog } from './reset-password-dialog'
+import { SefazCertificatesPanel } from './sefaz-certificates-panel'
 import { UpdateCategoryDialog } from './update-category-dialog'
 import { UpdateSectorDialog } from './update-sector-dialog'
 import { UpdateUnitDialog } from './update-unit-dialog'
@@ -78,6 +80,7 @@ interface SettingsContentProps {
   canManageUsers: boolean
   canManageStructure: boolean
   canManageDepartments: boolean
+  sefazData?: SefazCertificatesResponse
 }
 
 const DEPARTMENT_TYPE_BADGE_CLASSES: Record<DepartmentType, string> = {
@@ -99,6 +102,7 @@ export function SettingsContent({
   canManageUsers,
   canManageStructure,
   canManageDepartments,
+  sefazData = { encryptionKeyConfigured: false, certificates: [] },
 }: SettingsContentProps) {
   const router = useRouter()
   const isAdmin = currentUserRole === 'ADMIN'
@@ -347,6 +351,9 @@ export function SettingsContent({
             <TabsTrigger value="sectors">Setores (Estoque)</TabsTrigger>
             <TabsTrigger value="categories">Categorias</TabsTrigger>
           </>
+        )}
+        {isAdmin && (
+          <TabsTrigger value="sefaz">Integração SEFAZ (A1)</TabsTrigger>
         )}
       </TabsList>
 
@@ -1317,6 +1324,12 @@ export function SettingsContent({
           </div>
         </DialogContent>
       </Dialog>
+
+      {isAdmin && (
+        <TabsContent value="sefaz">
+          <SefazCertificatesPanel initialData={sefazData} units={units} />
+        </TabsContent>
+      )}
 
       {/* Delete Sector Confirmation Dialog */}
       <Dialog

@@ -74,6 +74,8 @@ model User {
   reviewedStockRequests StockRequest[] @relation("StockRequestReviewer")
   receivedStockRequests StockRequest[] @relation("StockRequestReceiver")
 
+  discardedSefazDocuments SefazInboxDocument[] @relation("SefazDocumentDiscarder")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -97,8 +99,9 @@ model Unit {
   stockBatches           StockBatch[]
   stockRequesters        StockRequester[]
   stockMovements         StockMovement[]  @relation("StockMovementUnit")
-  incomingStockMovements StockMovement[]  @relation("StockMovementDestinationUnit")
+  incomingStockMovements StockMovement[]     @relation("StockMovementDestinationUnit")
   stockRequests          StockRequest[]
+  fiscalCertificates     FiscalCertificate[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -363,8 +366,9 @@ model StockMovement {
 
   notes String?
 
-  transactions Transaction[]
-  stockRequest StockRequest?
+  transactions       Transaction[]
+  stockRequest       StockRequest?
+  sefazInboxDocument SefazInboxDocument?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -881,4 +885,144 @@ model EmployeeDocumentSubmissionFile {
   createdAt    DateTime                   @default(now())
 
   @@map("employee_document_submission_files")
+}
+
+// ==========================================
+// SEFAZ DF-e INTEGRATION (Certificado Digital A1)
+// ==========================================
+
+enum SefazEnvironment {
+  PRODUCTION
+  HOMOLOGATION
+}
+
+enum SefazDocumentSchemaType {
+  RES_NFE
+  PROC_NFE
+}
+
+enum SefazNfeSituation {
+  AUTHORIZED
+  CANCELLED
+  DENIED
+}
+
+enum SefazManifestationStatus {
+  NONE
+  SCIENCE_SENT
+  CONFIRMED
+}
+
+enum SefazInboxStatus {
+  PENDING_XML
+  READY_TO_IMPORT
+  IMPORTED
+  DISCARDED
+  CANCELLED
+}
+
+enum SefazSyncTrigger {
+  AUTO
+  MANUAL
+}
+
+model FiscalCertificate {
+  id          String           @id @default(uuid())
+  cnpj        String           @unique
+  label       String?
+  companyName String
+  ufCode      String           @default("14") // 14 = RR
+  environment SefazEnvironment @default(PRODUCTION)
+
+  defaultUnitId String?
+  defaultUnit   Unit?   @relation(fields: [defaultUnitId], references: [id], onDelete: SetNull)
+
+  // Certificado A1 (.pfx) e senha criptografados em repouso (AES-256-GCM)
+  encryptedPfx      String @db.Text
+  encryptedPassword String @db.Text
+  encryptionIv      String
+  encryptionAuthTag String
+
+  serialNumber String?
+  issuer       String?
+  validFrom    DateTime
+  validUntil   DateTime
+
+  // Controle de NSU e proteção anti-656 (Consumo Indevido)
+  lastNsu             String    @default("000000000000000")
+  maxNsu              String?
+  lastSyncAt          DateTime?
+  nextAllowedSyncAt   DateTime?
+  lastSyncStatus      String?
+  lastSyncMessage     String?
+  autoSyncEnabled     Boolean   @default(false)
+  syncIntervalMinutes Int       @default(180)
+  autoManifestScience Boolean   @default(false)
+  active              Boolean   @default(true)
+
+  documents SefazInboxDocument[]
+  syncLogs  SefazSyncLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, autoSyncEnabled, nextAllowedSyncAt])
+  @@map("fiscal_certificates")
+}
+
+model SefazInboxDocument {
+  id            String            @id @default(uuid())
+  certificateId String
+  certificate   FiscalCertificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+
+  accessKey     String                  @unique // Chave de 44 dígitos
+  nsu           String?
+  schemaType    SefazDocumentSchemaType @default(RES_NFE)
+  invoiceNumber String?
+  series        String?
+  issuedAt      DateTime?
+  supplierCnpj  String
+  supplierName  String
+  totalValue    Float                   @default(0)
+
+  nfeSituation        SefazNfeSituation        @default(AUTHORIZED)
+  manifestationStatus SefazManifestationStatus @default(NONE)
+  inboxStatus         SefazInboxStatus         @default(PENDING_XML)
+
+  xmlContent String? @db.Text
+
+  discardReason     String?
+  discardedByUserId String?
+  discardedByUser   User?     @relation("SefazDocumentDiscarder", fields: [discardedByUserId], references: [id], onDelete: SetNull)
+  discardedAt       DateTime?
+
+  importedMovementId String?        @unique
+  importedMovement   StockMovement? @relation(fields: [importedMovementId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([certificateId, inboxStatus, issuedAt(sort: Desc)])
+  @@index([inboxStatus, createdAt(sort: Desc)])
+  @@index([supplierCnpj])
+  @@map("sefaz_inbox_documents")
+}
+
+model SefazSyncLog {
+  id            String            @id @default(uuid())
+  certificateId String
+  certificate   FiscalCertificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+
+  triggeredBy        SefazSyncTrigger @default(MANUAL)
+  cStat              String
+  xMotivo            String
+  ultNsu             String?
+  maxNsu             String?
+  documentsProcessed Int              @default(0)
+  newInvoicesCount   Int              @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([certificateId, createdAt(sort: Desc)])
+  @@map("sefaz_sync_logs")
 }

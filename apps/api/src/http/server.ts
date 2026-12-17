@@ -36,6 +36,7 @@ import { deleteSector } from './routes/sectors/delete-sector'
 import { getSector } from './routes/sectors/get-sector'
 import { getSectors } from './routes/sectors/get-sectors'
 import { updateSector } from './routes/sectors/update-sector'
+import { sefazRoutes } from './routes/sefaz/sefaz'
 import { stockRequestersRoutes } from './routes/stock-requesters/stock-requesters'
 import { stockRequestsRoutes } from './routes/stock-requests/stock-requests'
 import { suppliersRoutes } from './routes/suppliers/suppliers'
@@ -109,6 +110,7 @@ import { getEmployeeSubmissionFile } from './routes/employee-submissions/get-emp
 import { getEmployeeSubmissions } from './routes/employee-submissions/get-employee-submissions'
 import { updateEmployeeSubmissionStatus } from './routes/employee-submissions/update-employee-submission-status'
 
+import { startSefazScheduler } from '@/jobs/sefaz-scheduler'
 import { env } from '@saas/env'
 import { errorHandler } from './error-handle'
 
@@ -199,6 +201,7 @@ app.register(updateTransaction)
 app.register(deleteTransaction)
 app.register(stockMovementsRoutes)
 app.register(nfeImportRoutes)
+app.register(sefazRoutes)
 app.register(stockRequestersRoutes)
 app.register(stockRequestsRoutes)
 app.register(suppliersRoutes)
@@ -258,6 +261,7 @@ app.register(deleteEmployeeSubmission)
 
 if (process.env.NODE_ENV !== 'test') {
   app.listen({ port: env.SERVER_PORT, host: '0.0.0.0' }).then(() => {
+    startSefazScheduler()
     console.log('HTTP Server Running✅')
   })
 }

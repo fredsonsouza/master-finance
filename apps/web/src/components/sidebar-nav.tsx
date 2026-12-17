@@ -15,6 +15,7 @@ import {
   FlaskConical,
   History,
   IdCard,
+  Inbox,
   LayoutDashboard,
   Package,
   Settings,
@@ -66,6 +67,7 @@ export function SidebarNav({
 
   const isStockActive =
     pathname.startsWith('/transactions') ||
+    pathname.startsWith('/nfe-inbox') ||
     pathname.startsWith('/items') ||
     pathname.startsWith('/stock-audit') ||
     pathname.startsWith('/stock-requests') ||
@@ -148,17 +150,30 @@ export function SidebarNav({
                 </span>
               </Link>
               {canViewTransactions && (
-                <Link
-                  href="/transactions"
-                  className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                    pathname.startsWith('/transactions')
-                      ? 'bg-primary/15 text-primary font-semibold'
-                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
-                  }`}
-                >
-                  <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
-                  <span>Transações</span>
-                </Link>
+                <>
+                  <Link
+                    href="/nfe-inbox"
+                    className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      pathname.startsWith('/nfe-inbox')
+                        ? 'bg-primary/15 text-primary font-semibold'
+                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    }`}
+                  >
+                    <Inbox className="h-3.5 w-3.5 shrink-0" />
+                    <span>Caixa NF-e (SEFAZ)</span>
+                  </Link>
+                  <Link
+                    href="/transactions"
+                    className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      pathname.startsWith('/transactions')
+                        ? 'bg-primary/15 text-primary font-semibold'
+                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    }`}
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
+                    <span>Transações</span>
+                  </Link>
+                </>
               )}
               {canViewItems && (
                 <Link

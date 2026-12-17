@@ -775,6 +775,8 @@ export interface StockAlertsSummaryResponse {
   expiringSoonCount: number
   lowStockItemsCount: number
   pendingRequestsCount?: number
+  sefazReadyToImportCount?: number
+  expiringCertificatesCount?: number
   totalAlertsCount: number
   urgentBatches: {
     batchId: string

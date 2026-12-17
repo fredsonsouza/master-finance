@@ -78,6 +78,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
               expiringSoonCount: z.number().int(),
               lowStockItemsCount: z.number().int(),
               pendingRequestsCount: z.number().int(),
+              sefazReadyToImportCount: z.number().int(),
+              expiringCertificatesCount: z.number().int(),
               totalAlertsCount: z.number().int(),
               urgentBatches: z.array(
                 z.object({
@@ -120,50 +122,73 @@ export async function stockReportsRoutes(app: FastifyInstance) {
         }
 
         const now = new Date()
+        const certWarnThreshold = new Date(
+          now.getTime() + 30 * 24 * 60 * 60 * 1000
+        )
 
-        const [activeBatches, itemsWithMin, pendingRequestsCount] =
-          await Promise.all([
-            prisma.stockBatch.findMany({
-              where: {
-                currentQuantity: { gt: 0 },
-                ...(unitId ? { unitId } : {}),
-              },
-              include: {
-                unit: { select: { name: true } },
-                variant: {
-                  include: {
-                    item: {
-                      select: {
-                        id: true,
-                        name: true,
-                        unitOfMeasure: true,
-                      },
+        const [
+          activeBatches,
+          itemsWithMin,
+          pendingRequestsCount,
+          sefazReadyToImportCount,
+          expiringCertificatesCount,
+        ] = await Promise.all([
+          prisma.stockBatch.findMany({
+            where: {
+              currentQuantity: { gt: 0 },
+              ...(unitId ? { unitId } : {}),
+            },
+            include: {
+              unit: { select: { name: true } },
+              variant: {
+                include: {
+                  item: {
+                    select: {
+                      id: true,
+                      name: true,
+                      unitOfMeasure: true,
                     },
                   },
                 },
               },
-            }),
-            prisma.item.findMany({
-              where: {
-                minQuantity: { not: null },
-              },
-              select: {
-                id: true,
-                name: true,
-                unitOfMeasure: true,
-                minQuantity: true,
-                idealQuantity: true,
-              },
-            }),
-            typeof (prisma as any).stockRequest?.count === 'function'
-              ? prisma.stockRequest.count({
-                  where: {
-                    status: 'PENDING',
-                    ...(unitId ? { unitId } : {}),
-                  },
-                })
-              : Promise.resolve(0),
-          ])
+            },
+          }),
+          prisma.item.findMany({
+            where: {
+              minQuantity: { not: null },
+            },
+            select: {
+              id: true,
+              name: true,
+              unitOfMeasure: true,
+              minQuantity: true,
+              idealQuantity: true,
+            },
+          }),
+          typeof (prisma as any).stockRequest?.count === 'function'
+            ? prisma.stockRequest.count({
+                where: {
+                  status: 'PENDING',
+                  ...(unitId ? { unitId } : {}),
+                },
+              })
+            : Promise.resolve(0),
+          typeof (prisma as any).sefazInboxDocument?.count === 'function'
+            ? prisma.sefazInboxDocument.count({
+                where: {
+                  inboxStatus: 'READY_TO_IMPORT',
+                },
+              })
+            : Promise.resolve(0),
+          typeof (prisma as any).fiscalCertificate?.count === 'function'
+            ? prisma.fiscalCertificate.count({
+                where: {
+                  active: true,
+                  validUntil: { lte: certWarnThreshold },
+                },
+              })
+            : Promise.resolve(0),
+        ])
 
         // Expiration alerts
         const sortedBatches = sortBatchesFefo(activeBatches)
@@ -239,11 +264,15 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           expiringSoonCount,
           lowStockItemsCount: lowStockAll.length,
           pendingRequestsCount,
+          sefazReadyToImportCount,
+          expiringCertificatesCount,
           totalAlertsCount:
             expiredBatchesCount +
             expiringSoonCount +
             lowStockAll.length +
-            pendingRequestsCount,
+            pendingRequestsCount +
+            sefazReadyToImportCount +
+            expiringCertificatesCount,
           urgentBatches,
           lowStockItems: lowStockAll.slice(0, 10),
         })

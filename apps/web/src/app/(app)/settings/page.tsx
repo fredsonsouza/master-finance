@@ -6,6 +6,10 @@ import { type Sector, getSectors } from '@/http/get-sectors'
 import { type Unit, getUnits } from '@/http/get-units'
 import { type User, type UserPagination, getUsers } from '@/http/get-users'
 import {
+  type SefazCertificatesResponse,
+  getSefazCertificates,
+} from '@/http/sefaz'
+import {
   getDefaultHomeRoute,
   hasAnyPermission,
   hasPermission,
@@ -40,40 +44,59 @@ export default async function SettingsPage() {
     totalCount: 0,
     totalPages: 1,
   }
+  let sefazData: SefazCertificatesResponse = {
+    encryptionKeyConfigured: false,
+    certificates: [],
+  }
 
   try {
-    const [unitsRes, sectorsRes, departmentsRes, categoriesRes, usersRes] =
-      await Promise.all([
-        getUnits(token).catch(() => ({ units: [] })),
-        canManageStructure
-          ? getSectors(token).catch(() => ({ sectors: [] }))
-          : Promise.resolve({ sectors: [] }),
-        canManageDepartments
-          ? getDepartments(token).catch(() => ({ departments: [] }))
-          : Promise.resolve({ departments: [] }),
-        canManageStructure
-          ? getCategories(token).catch(() => ({ categories: [] }))
-          : Promise.resolve({ categories: [] }),
-        canManageUsers
-          ? getUsers(token, null, null, null, 1, 20).catch(() => ({
-              users: [],
-              pagination: {
-                page: 1,
-                perPage: 20,
-                totalCount: 0,
-                totalPages: 1,
-              },
-            }))
-          : Promise.resolve({
-              users: [],
-              pagination: {
-                page: 1,
-                perPage: 20,
-                totalCount: 0,
-                totalPages: 1,
-              },
-            }),
-      ])
+    const [
+      unitsRes,
+      sectorsRes,
+      departmentsRes,
+      categoriesRes,
+      usersRes,
+      sefazRes,
+    ] = await Promise.all([
+      getUnits(token).catch(() => ({ units: [] })),
+      canManageStructure
+        ? getSectors(token).catch(() => ({ sectors: [] }))
+        : Promise.resolve({ sectors: [] }),
+      canManageDepartments
+        ? getDepartments(token).catch(() => ({ departments: [] }))
+        : Promise.resolve({ departments: [] }),
+      canManageStructure
+        ? getCategories(token).catch(() => ({ categories: [] }))
+        : Promise.resolve({ categories: [] }),
+      canManageUsers
+        ? getUsers(token, null, null, null, 1, 20).catch(() => ({
+            users: [],
+            pagination: {
+              page: 1,
+              perPage: 20,
+              totalCount: 0,
+              totalPages: 1,
+            },
+          }))
+        : Promise.resolve({
+            users: [],
+            pagination: {
+              page: 1,
+              perPage: 20,
+              totalCount: 0,
+              totalPages: 1,
+            },
+          }),
+      user.role === 'ADMIN'
+        ? getSefazCertificates(token).catch(() => ({
+            encryptionKeyConfigured: false,
+            certificates: [],
+          }))
+        : Promise.resolve({
+            encryptionKeyConfigured: false,
+            certificates: [],
+          }),
+    ])
     units = unitsRes.units
     sectors = sectorsRes.sectors
     departments = departmentsRes.departments
@@ -82,6 +105,7 @@ export default async function SettingsPage() {
     if (usersRes.pagination) {
       userPagination = usersRes.pagination
     }
+    sefazData = sefazRes
   } catch (err) {
     console.error(err)
   }
@@ -111,6 +135,7 @@ export default async function SettingsPage() {
         canManageUsers={canManageUsers}
         canManageStructure={canManageStructure}
         canManageDepartments={canManageDepartments}
+        sefazData={sefazData}
       />
     </div>
   )

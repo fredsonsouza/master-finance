@@ -26,7 +26,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { importNfeXmlAction, parseNfeXmlAction } from './actions'
 
@@ -35,6 +35,12 @@ interface Props {
   categories: Category[]
   units: Unit[]
   onImported?: () => void
+  /** Optional controlled mode for opening directly from SEFAZ NF-e Inbox */
+  externalOpen?: boolean
+  onExternalOpenChange?: (open: boolean) => void
+  preloadedParseResult?: ParseNfeResponse | null
+  defaultUnitId?: string | null
+  hideTrigger?: boolean
 }
 
 interface EditableLot {
@@ -96,43 +102,41 @@ export function ImportNfeDialog({
   categories,
   units,
   onImported,
+  externalOpen,
+  onExternalOpenChange,
+  preloadedParseResult,
+  defaultUnitId,
+  hideTrigger = false,
 }: Props) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = externalOpen !== undefined ? externalOpen : internalOpen
+  const setOpen = (next: boolean) => {
+    if (onExternalOpenChange) onExternalOpenChange(next)
+    else setInternalOpen(next)
+  }
+
   const [isParsing, setIsParsing] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
   const [parseResult, setParseResult] = useState<ParseNfeResponse | null>(null)
-  const [unitId, setUnitId] = useState(units[0]?.id || '')
+  const [unitId, setUnitId] = useState(
+    (defaultUnitId && units.some((u) => u.id === defaultUnitId)
+      ? defaultUnitId
+      : units[0]?.id) || ''
+  )
   const [entryDate, setEntryDate] = useState('')
   const [notes, setNotes] = useState('')
   const [rows, setRows] = useState<EditableXmlItem[]>([])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  function resetState() {
-    setParseResult(null)
-    setRows([])
-    setEntryDate('')
-    setNotes('')
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  async function handleFileSelected(file: File) {
-    if (!file.name.toLowerCase().endsWith('.xml')) {
-      toast.error('Selecione um arquivo XML de NF-e válido (.xml).')
-      return
-    }
-    setIsParsing(true)
-    try {
-      const xmlContent = await file.text()
-      const res = await parseNfeXmlAction(xmlContent)
-      if (!res.success || !res.data) {
-        toast.error(res.message || 'Não foi possível ler o XML da NF-e.')
-        setIsParsing(false)
-        return
-      }
-
-      const data = res.data
+  const hydrateFromParsedResponse = useCallback(
+    (data: ParseNfeResponse, preferredUnitId?: string | null) => {
       setParseResult(data)
+      if (preferredUnitId && units.some((u) => u.id === preferredUnitId)) {
+        setUnitId(preferredUnitId)
+      } else if (units[0]?.id) {
+        setUnitId((prev) => prev || units[0].id)
+      }
       setEntryDate(
         data.parsed.issuedAt || new Date().toISOString().slice(0, 10)
       )
@@ -184,6 +188,40 @@ export function ImportNfeDialog({
       })
 
       setRows(mappedRows)
+    },
+    [units]
+  )
+
+  useEffect(() => {
+    if (open && preloadedParseResult) {
+      hydrateFromParsedResponse(preloadedParseResult, defaultUnitId)
+    }
+  }, [open, preloadedParseResult, defaultUnitId, hydrateFromParsedResponse])
+
+  function resetState() {
+    setParseResult(null)
+    setRows([])
+    setEntryDate('')
+    setNotes('')
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  async function handleFileSelected(file: File) {
+    if (!file.name.toLowerCase().endsWith('.xml')) {
+      toast.error('Selecione um arquivo XML de NF-e válido (.xml).')
+      return
+    }
+    setIsParsing(true)
+    try {
+      const xmlContent = await file.text()
+      const res = await parseNfeXmlAction(xmlContent)
+      if (!res.success || !res.data) {
+        toast.error(res.message || 'Não foi possível ler o XML da NF-e.')
+        setIsParsing(false)
+        return
+      }
+
+      hydrateFromParsedResponse(res.data)
     } catch {
       toast.error('Erro ao ler o arquivo XML selecionado.')
     }
@@ -370,15 +408,17 @@ export function ImportNfeDialog({
         if (!next) resetState()
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          className="gap-2 cursor-pointer border-primary/40 text-primary hover:bg-primary/10"
-        >
-          <FileCode2 className="h-4 w-4" />
-          Importar XML NF-e
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            className="gap-2 cursor-pointer border-primary/40 text-primary hover:bg-primary/10"
+          >
+            <FileCode2 className="h-4 w-4" />
+            Importar XML NF-e
+          </Button>
+        </DialogTrigger>
+      )}
 
       <DialogContent className="max-w-5xl max-h-[93vh] !flex flex-col gap-0 !p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-5 pb-4 border-b border-outline/15 shrink-0">

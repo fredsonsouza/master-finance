@@ -29,6 +29,8 @@ export async function logAction({
     | 'SUPPLIER'
     | 'PARTNER'
     | 'STOCK_REQUEST'
+    | 'FISCAL_CERTIFICATE'
+    | 'SEFAZ_INBOX'
   resourceId?: string
   details: string
   tx?: any
