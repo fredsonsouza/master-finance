@@ -25,8 +25,7 @@ export async function Sidebar() {
     'items:manage',
     'reports:view',
   ])
-  const canViewStock =
-    canViewTransactions || canViewItems || canViewReports || canViewStockAudit
+  const canViewStock = true
   const canViewFinancial = hasAnyPermission(user, [
     'cash_closures:create',
     'cash_closures:manage',

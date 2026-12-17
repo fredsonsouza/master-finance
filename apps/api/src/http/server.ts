@@ -37,6 +37,7 @@ import { getSector } from './routes/sectors/get-sector'
 import { getSectors } from './routes/sectors/get-sectors'
 import { updateSector } from './routes/sectors/update-sector'
 import { stockRequestersRoutes } from './routes/stock-requesters/stock-requesters'
+import { stockRequestsRoutes } from './routes/stock-requests/stock-requests'
 import { suppliersRoutes } from './routes/suppliers/suppliers'
 import { createTransaction } from './routes/transactions/create-transaction'
 import { deleteTransaction } from './routes/transactions/delete-transaction'
@@ -199,6 +200,7 @@ app.register(deleteTransaction)
 app.register(stockMovementsRoutes)
 app.register(nfeImportRoutes)
 app.register(stockRequestersRoutes)
+app.register(stockRequestsRoutes)
 app.register(suppliersRoutes)
 app.register(partnersRoutes)
 

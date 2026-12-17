@@ -70,6 +70,10 @@ model User {
   requestedStockMovements StockMovement[] @relation("StockMovementRequester")
   receivedStockMovements  StockMovement[] @relation("StockMovementReceiver")
 
+  stockRequests         StockRequest[] @relation("StockRequestRequester")
+  reviewedStockRequests StockRequest[] @relation("StockRequestReviewer")
+  receivedStockRequests StockRequest[] @relation("StockRequestReceiver")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -94,6 +98,7 @@ model Unit {
   stockRequesters        StockRequester[]
   stockMovements         StockMovement[]  @relation("StockMovementUnit")
   incomingStockMovements StockMovement[]  @relation("StockMovementDestinationUnit")
+  stockRequests          StockRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -109,6 +114,7 @@ model Sector {
   cashClosures   CashClosure[]
   transactions   Transaction[]
   stockMovements StockMovement[]
+  stockRequests  StockRequest[]
   employees      Employee[]
 
   createdAt DateTime @default(now())
@@ -159,8 +165,9 @@ model Item {
   sectorId String?
   sector   Sector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
 
-  variants     ItemVariant[]
-  transactions Transaction[]
+  variants          ItemVariant[]
+  transactions      Transaction[]
+  stockRequestItems StockRequestItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -178,9 +185,10 @@ model ItemVariant {
   ncm       String?
   active    Boolean @default(true)
 
-  batches            StockBatch[]
-  transactions       Transaction[]
+  batches             StockBatch[]
+  transactions        Transaction[]
   supplierProductMaps SupplierProductMap[]
+  stockRequestItems   StockRequestItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -356,6 +364,7 @@ model StockMovement {
   notes String?
 
   transactions Transaction[]
+  stockRequest StockRequest?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -367,6 +376,76 @@ model StockMovement {
   @@index([supplierId])
   @@index([partnerId])
   @@map("stock_movements")
+}
+
+enum StockRequestStatus {
+  PENDING
+  DELIVERED
+  RECEIVED
+  REJECTED
+  CANCELLED
+}
+
+model StockRequest {
+  id     String             @id @default(uuid())
+  code   String             @unique
+  status StockRequestStatus @default(PENDING)
+
+  unitId String
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  sectorId String
+  sector   Sector @relation(fields: [sectorId], references: [id], onDelete: Restrict)
+
+  requesterUserId String
+  requesterUser   User   @relation("StockRequestRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+
+  reviewedByUserId String?
+  reviewedByUser   User?     @relation("StockRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+
+  movementId String?        @unique
+  movement   StockMovement? @relation(fields: [movementId], references: [id], onDelete: SetNull)
+
+  receivedAt       DateTime?
+  receivedByUserId String?
+  receivedByUser   User?     @relation("StockRequestReceiver", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+
+  notes       String?
+  reviewNotes String?
+
+  items StockRequestItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([unitId, status])
+  @@index([requesterUserId, createdAt(sort: Desc)])
+  @@map("stock_requests")
+}
+
+model StockRequestItem {
+  id        String       @id @default(uuid())
+  requestId String
+  request   StockRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  preferredVariantId String?
+  preferredVariant   ItemVariant? @relation(fields: [preferredVariantId], references: [id], onDelete: SetNull)
+
+  requestedQuantity Int
+  approvedQuantity  Int?
+  notes             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([requestId])
+  @@index([itemId])
+  @@map("stock_request_items")
 }
 
 model Transaction {

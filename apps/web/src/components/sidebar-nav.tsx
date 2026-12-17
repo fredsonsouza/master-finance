@@ -8,6 +8,7 @@ import {
   CalendarClock,
   ChevronDown,
   CircleDollarSign,
+  ClipboardList,
   FileCheck2,
   FileText,
   FileUp,
@@ -67,6 +68,7 @@ export function SidebarNav({
     pathname.startsWith('/transactions') ||
     pathname.startsWith('/items') ||
     pathname.startsWith('/stock-audit') ||
+    pathname.startsWith('/stock-requests') ||
     pathname.startsWith('/reports')
   const isFinancialActive = pathname.startsWith('/cash-closures')
   const isEmployeesActive = pathname.startsWith('/employees')
@@ -130,6 +132,21 @@ export function SidebarNav({
 
           {isStockOpen && (
             <div className="pl-4 pr-1 space-y-1 animate-in fade-in-50 duration-150">
+              <Link
+                href="/stock-requests"
+                className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  pathname.startsWith('/stock-requests')
+                    ? 'bg-primary/15 text-primary font-semibold'
+                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                }`}
+              >
+                <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {canViewTransactions
+                    ? 'Solicitações de Materiais'
+                    : 'Solicitar Materiais'}
+                </span>
+              </Link>
               {canViewTransactions && (
                 <Link
                   href="/transactions"

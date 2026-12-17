@@ -774,6 +774,7 @@ export interface StockAlertsSummaryResponse {
   expiredBatchesCount: number
   expiringSoonCount: number
   lowStockItemsCount: number
+  pendingRequestsCount?: number
   totalAlertsCount: number
   urgentBatches: {
     batchId: string
@@ -1068,4 +1069,197 @@ export async function getPartnerStatementReport(
       next: { revalidate: 0 },
     })
     .json<PartnerStatementReportResponse>()
+}
+
+// --- Phase 4: Paperless Stock Requests ---
+
+export type StockRequestStatus =
+  | 'PENDING'
+  | 'DELIVERED'
+  | 'RECEIVED'
+  | 'REJECTED'
+  | 'CANCELLED'
+
+export interface StockRequestCatalogResponse {
+  items: {
+    id: string
+    name: string
+    unitOfMeasure: string
+    categoryName: string | null
+  }[]
+  sectors: {
+    id: string
+    name: string
+  }[]
+  units: {
+    id: string
+    name: string
+  }[]
+}
+
+export interface StockRequestRecord {
+  id: string
+  code: string
+  status: StockRequestStatus
+  unit: { id: string; name: string }
+  sector: { id: string; name: string }
+  requesterUser: { id: string; name: string }
+  reviewedByUser: { id: string; name: string } | null
+  reviewedAt: string | null
+  receivedByUser: { id: string; name: string } | null
+  receivedAt: string | null
+  movement: {
+    id: string
+    code: string
+    receiptStatus: StockReceiptStatus
+  } | null
+  notes: string | null
+  reviewNotes: string | null
+  items: {
+    id: string
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    preferredVariantId: string | null
+    preferredBrandName: string | null
+    requestedQuantity: number
+    approvedQuantity: number | null
+    notes: string | null
+  }[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GetStockRequestsResponse {
+  summary: {
+    pendingCount: number
+    deliveredCount: number
+    receivedCount: number
+    rejectedCount: number
+  }
+  requests: StockRequestRecord[]
+  pagination: {
+    page: number
+    perPage: number
+    totalCount: number
+    totalPages: number
+  }
+}
+
+export async function getStockRequestCatalog(token: string) {
+  return api
+    .get('stock-requests/catalog', {
+      headers: { Authorization: `Bearer ${token}` },
+      next: { revalidate: 0 },
+    })
+    .json<StockRequestCatalogResponse>()
+}
+
+export async function getStockRequests(
+  token: string,
+  params?: {
+    status?: StockRequestStatus | null
+    unitId?: string | null
+    sectorId?: string | null
+    search?: string | null
+    scope?: 'mine' | 'all'
+    page?: number
+    perPage?: number
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.status) searchParams.status = params.status
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.sectorId) searchParams.sectorId = params.sectorId
+  if (params?.search) searchParams.search = params.search
+  if (params?.scope) searchParams.scope = params.scope
+  if (params?.page) searchParams.page = String(params.page)
+  if (params?.perPage) searchParams.perPage = String(params.perPage)
+
+  return api
+    .get('stock-requests', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<GetStockRequestsResponse>()
+}
+
+export async function createStockRequest(
+  token: string,
+  data: {
+    unitId?: string
+    sectorId: string
+    notes?: string | null
+    items: {
+      itemId: string
+      preferredVariantId?: string | null
+      requestedQuantity: number
+      notes?: string | null
+    }[]
+  }
+) {
+  return api
+    .post('stock-requests', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: data,
+    })
+    .json<{ requestId: string; code: string }>()
+}
+
+export async function fulfillStockRequest(
+  token: string,
+  requestId: string,
+  data: {
+    reviewNotes?: string | null
+    items: {
+      requestItemId: string
+      approvedQuantity: number
+      variantId?: string | null
+      stockBatchId?: string | null
+      expiredOverrideConfirmed?: boolean
+      expiredOverrideReason?: string | null
+    }[]
+  }
+) {
+  return api
+    .post(`stock-requests/${requestId}/fulfill`, {
+      headers: { Authorization: `Bearer ${token}` },
+      json: data,
+    })
+    .json<{
+      requestId: string
+      requestCode: string
+      movementId: string
+      movementCode: string
+    }>()
+}
+
+export async function rejectStockRequest(
+  token: string,
+  requestId: string,
+  reviewNotes: string
+) {
+  await api.patch(`stock-requests/${requestId}/reject`, {
+    headers: { Authorization: `Bearer ${token}` },
+    json: { reviewNotes },
+  })
+}
+
+export async function cancelStockRequest(token: string, requestId: string) {
+  await api.patch(`stock-requests/${requestId}/cancel`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export async function confirmStockRequestReceipt(
+  token: string,
+  requestId: string
+) {
+  return api
+    .patch(`stock-requests/${requestId}/confirm-receipt`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    .json<{ status: 'RECEIVED'; receivedAt: string }>()
 }

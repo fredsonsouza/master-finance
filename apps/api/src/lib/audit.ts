@@ -28,6 +28,7 @@ export async function logAction({
     | 'STOCK_REQUESTER'
     | 'SUPPLIER'
     | 'PARTNER'
+    | 'STOCK_REQUEST'
   resourceId?: string
   details: string
   tx?: any

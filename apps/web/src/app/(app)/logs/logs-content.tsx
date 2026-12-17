@@ -152,6 +152,8 @@ export function LogsContent({
         return 'Fornecedor'
       case 'PARTNER':
         return 'Conveniado'
+      case 'STOCK_REQUEST':
+        return 'Solicitação de Materiais'
       case 'CASH_CLOSURE':
         return 'Fechamento de Caixa'
       case 'COLLECTION':
@@ -251,6 +253,7 @@ export function LogsContent({
               <option value="STOCK_REQUESTER">Solicitante de Estoque</option>
               <option value="SUPPLIER">Fornecedor</option>
               <option value="PARTNER">Conveniado</option>
+              <option value="STOCK_REQUEST">Solicitação de Materiais</option>
               <option value="CASH_CLOSURE">Fechamento de Caixa</option>
               <option value="COLLECTION">Recoletas</option>
               <option value="AUTH">Autenticação</option>

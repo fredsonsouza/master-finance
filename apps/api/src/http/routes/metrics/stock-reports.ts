@@ -77,6 +77,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
               expiredBatchesCount: z.number().int(),
               expiringSoonCount: z.number().int(),
               lowStockItemsCount: z.number().int(),
+              pendingRequestsCount: z.number().int(),
               totalAlertsCount: z.number().int(),
               urgentBatches: z.array(
                 z.object({
@@ -120,40 +121,49 @@ export async function stockReportsRoutes(app: FastifyInstance) {
 
         const now = new Date()
 
-        const [activeBatches, itemsWithMin] = await Promise.all([
-          prisma.stockBatch.findMany({
-            where: {
-              currentQuantity: { gt: 0 },
-              ...(unitId ? { unitId } : {}),
-            },
-            include: {
-              unit: { select: { name: true } },
-              variant: {
-                include: {
-                  item: {
-                    select: {
-                      id: true,
-                      name: true,
-                      unitOfMeasure: true,
+        const [activeBatches, itemsWithMin, pendingRequestsCount] =
+          await Promise.all([
+            prisma.stockBatch.findMany({
+              where: {
+                currentQuantity: { gt: 0 },
+                ...(unitId ? { unitId } : {}),
+              },
+              include: {
+                unit: { select: { name: true } },
+                variant: {
+                  include: {
+                    item: {
+                      select: {
+                        id: true,
+                        name: true,
+                        unitOfMeasure: true,
+                      },
                     },
                   },
                 },
               },
-            },
-          }),
-          prisma.item.findMany({
-            where: {
-              minQuantity: { not: null },
-            },
-            select: {
-              id: true,
-              name: true,
-              unitOfMeasure: true,
-              minQuantity: true,
-              idealQuantity: true,
-            },
-          }),
-        ])
+            }),
+            prisma.item.findMany({
+              where: {
+                minQuantity: { not: null },
+              },
+              select: {
+                id: true,
+                name: true,
+                unitOfMeasure: true,
+                minQuantity: true,
+                idealQuantity: true,
+              },
+            }),
+            typeof (prisma as any).stockRequest?.count === 'function'
+              ? prisma.stockRequest.count({
+                  where: {
+                    status: 'PENDING',
+                    ...(unitId ? { unitId } : {}),
+                  },
+                })
+              : Promise.resolve(0),
+          ])
 
         // Expiration alerts
         const sortedBatches = sortBatchesFefo(activeBatches)
@@ -228,8 +238,12 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           expiredBatchesCount,
           expiringSoonCount,
           lowStockItemsCount: lowStockAll.length,
+          pendingRequestsCount,
           totalAlertsCount:
-            expiredBatchesCount + expiringSoonCount + lowStockAll.length,
+            expiredBatchesCount +
+            expiringSoonCount +
+            lowStockAll.length +
+            pendingRequestsCount,
           urgentBatches,
           lowStockItems: lowStockAll.slice(0, 10),
         })
