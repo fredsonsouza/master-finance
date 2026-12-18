@@ -13,13 +13,13 @@ import { Label } from '@/components/ui/label'
 import type { EmployeeBirthdayItem } from '@/http/employees'
 import {
   AlertTriangle,
+  Cake,
   Copy,
   Download,
   ImagePlus,
   Loader2,
   RotateCcw,
   Share2,
-  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -327,7 +327,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
       <DialogContent className="max-w-5xl w-[95vw] max-h-[92vh] !flex flex-col gap-0 !p-0 overflow-hidden">
         <DialogHeader className="px-4 sm:px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
           <DialogTitle className="flex items-center gap-2 text-primary">
-            <Sparkles className="h-5 w-5" />
+            <Cake className="h-5 w-5" />
             <span>{titleText}</span>
           </DialogTitle>
           <DialogDescription>{descriptionText}</DialogDescription>

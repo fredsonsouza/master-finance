@@ -20,9 +20,10 @@ import {
   Building2,
   CheckCircle2,
   FileCode2,
+  Link2,
   Loader2,
   Plus,
-  Sparkles,
+  Store,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -514,7 +515,7 @@ export function ImportNfeDialog({
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 text-primary px-2 py-0.5 text-[10px] font-semibold">
-                          <Sparkles className="h-3 w-3" />
+                          <Store className="h-3 w-3" />
                           Novo fornecedor (será salvo automaticamente)
                         </span>
                       )}
@@ -651,7 +652,7 @@ export function ImportNfeDialog({
                             )}
                             {row.suggestedSource === 'supplier_map' && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-semibold">
-                                <Sparkles className="h-3 w-3" />
+                                <Link2 className="h-3 w-3" />
                                 De-Para Memorizado
                               </span>
                             )}
