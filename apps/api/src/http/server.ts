@@ -61,6 +61,7 @@ import { updateUser } from './routes/users/update-user'
 import { getCollectionsReports } from './routes/metrics/get-collections-reports'
 import { getDailyFlow } from './routes/metrics/get-daily-flow'
 import { getDashboardMetrics } from './routes/metrics/get-dashboard-metrics'
+import { getDashboardOverview } from './routes/metrics/get-dashboard-overview'
 import { getExecutiveReports } from './routes/metrics/get-executive-reports'
 import { getSummary } from './routes/metrics/get-summary'
 import { getTopItems } from './routes/metrics/get-top-items'
@@ -211,6 +212,7 @@ app.register(getSummary)
 app.register(getDailyFlow)
 app.register(getTopItems)
 app.register(getDashboardMetrics)
+app.register(getDashboardOverview)
 app.register(getExecutiveReports)
 app.register(getCollectionsReports)
 app.register(stockReportsRoutes)

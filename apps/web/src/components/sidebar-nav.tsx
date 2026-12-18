@@ -92,7 +92,7 @@ export function SidebarNav({
 
   return (
     <nav className="flex-1 px-3 space-y-1.5 overflow-y-auto">
-      {/* Visão Geral */}
+      {/* Dashboard */}
       {canViewDashboard && (
         <Link
           href="/"
@@ -103,7 +103,7 @@ export function SidebarNav({
           }`}
         >
           <LayoutDashboard className="h-4 w-4 shrink-0" />
-          <span>Visão Geral</span>
+          <span>Dashboard</span>
         </Link>
       )}
 
