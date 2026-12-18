@@ -172,7 +172,7 @@ export function BirthdaysContent({
         <Card
           className={`p-4 flex items-center gap-3.5 ${
             data.summary.todayCount > 0
-              ? 'border-amber-300 bg-amber-50/50'
+              ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50/50 dark:bg-amber-500/10'
               : 'border-surface-container'
           }`}
         >
@@ -263,7 +263,7 @@ export function BirthdaysContent({
             {urgentSpotlight.map((emp) => (
               <div
                 key={emp.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-amber-200/80 bg-white px-3.5 py-2.5 shadow-xs"
+                className="flex items-center justify-between gap-3 rounded-lg border border-amber-200/80 dark:border-amber-500/30 bg-surface-container-lowest px-3.5 py-2.5 shadow-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   {emp.photoUrl ? (
@@ -447,7 +447,7 @@ export function BirthdaysContent({
                 key={emp.id}
                 className={`p-4 flex flex-col justify-between gap-4 transition-all hover:shadow-md ${
                   emp.isToday
-                    ? 'border-amber-300 bg-amber-50/35 ring-1 ring-amber-200'
+                    ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50/35 dark:bg-amber-500/10 ring-1 ring-amber-200 dark:ring-amber-500/30'
                     : emp.isTomorrow
                       ? 'border-primary/40 bg-primary/[0.02]'
                       : 'border-surface-container'
@@ -460,7 +460,7 @@ export function BirthdaysContent({
                       emp.isToday
                         ? 'bg-amber-500 text-white shadow-sm'
                         : emp.isTomorrow
-                          ? 'bg-primary text-white shadow-sm'
+                          ? 'bg-primary text-on-primary shadow-sm'
                           : 'bg-primary/10 text-primary'
                     }`}
                   >
@@ -530,7 +530,7 @@ export function BirthdaysContent({
                         {!emp.photoUrl && (
                           <span
                             title="Nenhuma foto 3x4 cadastrada na ficha; você poderá enviar uma foto na hora de gerar o card."
-                            className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700"
+                            className="rounded-full border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
                           >
                             Sem foto na ficha
                           </span>
@@ -559,7 +559,7 @@ export function BirthdaysContent({
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Enviar parabéns no WhatsApp"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition-colors"
                       >
                         <MessageCircle className="h-4 w-4" />
                       </a>

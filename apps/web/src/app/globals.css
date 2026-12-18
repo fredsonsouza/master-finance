@@ -3,6 +3,9 @@
 @source "../**/*.{ts,tsx}";
 @source "../../**/*.{ts,tsx}";
 
+/* Enable class-based dark mode (`.dark` on <html>) across all Tailwind v4 `dark:*` utilities */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-surface: #f8f9ff;
   --color-surface-dim: #ccdbf3;
@@ -61,7 +64,7 @@
 
   /* Radius */
   --radius-sm: 0.25rem;
-  --radius-md: 0.5rem; /* Default in design.md */
+  --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.5rem;
@@ -69,8 +72,78 @@
 }
 
 :root {
+  color-scheme: light;
   --background: var(--color-background);
   --foreground: var(--color-on-background);
+}
+
+/* Material 3 Dark Theme — WCAG AA+ calibrated clinical navy-slate palette */
+.dark {
+  color-scheme: dark;
+
+  --color-background: #0b1120;
+  --color-on-background: #e8eefc;
+
+  --color-surface: #0f172a;
+  --color-surface-dim: #080d1a;
+  --color-surface-bright: #162038;
+  --color-surface-container-lowest: #131d33;
+  --color-surface-container-low: #17233d;
+  --color-surface-container: #1e2d4d;
+  --color-surface-container-high: #26385e;
+  --color-surface-container-highest: #2e4370;
+  --color-surface-variant: #25365b;
+
+  --color-on-surface: #edf2ff;
+  --color-on-surface-variant: #9fb0d0;
+  --color-inverse-surface: #e8eefc;
+  --color-inverse-on-surface: #0d1c2e;
+
+  --color-outline: #4b5f87;
+  --color-outline-variant: #3b4d70;
+  --color-surface-tint: #6c9bff;
+
+  --color-primary: #6c9bff;
+  --color-on-primary: #061438;
+  --color-primary-container: #1e3a8a;
+  --color-on-primary-container: #dbeafe;
+  --color-inverse-primary: #001e6f;
+
+  --color-secondary: #ff6b78;
+  --color-on-secondary: #3b050b;
+  --color-secondary-container: #7f1d1d;
+  --color-on-secondary-container: #fee2e2;
+
+  --color-tertiary: #cbd5e1;
+  --color-on-tertiary: #0f172a;
+  --color-tertiary-container: #334155;
+  --color-on-tertiary-container: #f1f5f9;
+
+  --color-error: #f87171;
+  --color-on-error: #450a0a;
+  --color-error-container: #4c1118;
+  --color-on-error-container: #fecaca;
+
+  --color-success: #34d399;
+  --color-on-success: #042f1f;
+
+  --color-primary-fixed: #1e3a8a;
+  --color-primary-fixed-dim: #3b82f6;
+  --color-on-primary-fixed: #eff6ff;
+  --color-on-primary-fixed-variant: #bfdbfe;
+
+  /* react-day-picker dark overrides */
+  --rdp-accent-color: #6c9bff;
+  --rdp-accent-background-color: rgba(108, 155, 255, 0.18);
+  --rdp-day_button-border-radius: 0.5rem;
+}
+
+.dark .rdp-root {
+  color: var(--color-on-surface);
+}
+
+.dark .rdp-chevron {
+  fill: var(--color-on-surface-variant);
 }
 
 @layer base {
@@ -86,12 +159,17 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 150ms ease, color 150ms ease;
   }
 }
 
+/* Always force clean paper light tokens when printing A4 reports or receipts */
 @media print {
   html,
   body {
     overflow: visible !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    color-scheme: light !important;
   }
 }

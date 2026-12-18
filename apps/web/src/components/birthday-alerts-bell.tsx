@@ -123,7 +123,7 @@ export function BirthdayAlertsBell({
         title="Aniversariantes próximos (7 dias)"
         className={`relative flex h-10 w-10 items-center justify-center rounded-full border transition-colors cursor-pointer ${
           todayCount > 0
-            ? 'border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100'
+            ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25'
             : upcomingCount > 0
               ? 'border-primary/25 bg-primary/5 text-primary hover:bg-primary/10'
               : 'border-surface-container bg-surface-container/50 text-on-surface-variant hover:bg-surface-container'
@@ -169,8 +169,8 @@ export function BirthdayAlertsBell({
             ) : (
               <>
                 {todayAlerts.length > 0 && (
-                  <div className="p-3 bg-amber-50/60">
-                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                  <div className="p-3 bg-amber-50/60 dark:bg-amber-500/10">
+                    <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                       <PartyPopper className="h-3.5 w-3.5" />
                       Hoje ({todayAlerts.length})
                     </p>
@@ -178,7 +178,7 @@ export function BirthdayAlertsBell({
                       {todayAlerts.map((item) => (
                         <li
                           key={item.id}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 border border-amber-200/80 shadow-xs"
+                          className="flex items-center justify-between gap-2 rounded-lg bg-surface-container-lowest px-3 py-2 border border-amber-200/80 dark:border-amber-500/30 shadow-xs"
                         >
                           <div className="min-w-0">
                             <p className="truncate text-xs font-semibold text-on-surface">
@@ -269,7 +269,7 @@ export function BirthdayAlertsBell({
             <Link
               href="/birthdays"
               onClick={() => setOpen(false)}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 transition-colors"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary hover:bg-primary/90 transition-colors"
             >
               <span>Abrir Painel de Aniversariantes</span>
               <ChevronRight className="h-3.5 w-3.5" />

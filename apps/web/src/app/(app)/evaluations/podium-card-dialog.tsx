@@ -461,7 +461,7 @@ export function PodiumCardDialog({
               onClick={() => setActiveTab(UNIFIED_TAB_ID)}
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
                 isUnifiedMode
-                  ? 'border-primary bg-primary text-white shadow-xs'
+                  ? 'border-primary bg-primary text-on-primary shadow-xs'
                   : 'border-surface-container bg-surface text-on-surface-variant hover:bg-surface-container/50'
               }`}
             >

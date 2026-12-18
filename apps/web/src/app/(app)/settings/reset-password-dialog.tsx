@@ -117,7 +117,7 @@ export function ResetPasswordDialog({
                 variant="outline"
                 size="sm"
                 onClick={handleCopy}
-                className="w-full gap-2 border-primary/40 text-primary hover:bg-primary hover:text-white cursor-pointer font-medium"
+                className="w-full gap-2 border-primary/40 text-primary hover:bg-primary hover:text-on-primary cursor-pointer font-medium"
               >
                 {copied ? (
                   <>

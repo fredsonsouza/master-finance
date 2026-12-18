@@ -7,6 +7,7 @@ import { BirthdayAlertsBell } from './birthday-alerts-bell'
 import { MobileMenuButton } from './mobile-nav-provider'
 import { ProfileButton } from './profile-button'
 import { StockAlertsBell } from './stock-alerts-bell'
+import { ThemeToggle } from './theme-toggle'
 
 export async function Header() {
   const { user, token } = await auth()
@@ -43,6 +44,7 @@ export async function Header() {
         )}
       </div>
       <div className="flex items-center gap-2 sm:gap-4 ml-auto shrink-0">
+        <ThemeToggle />
         {canManageStock && stockAlerts && (
           <StockAlertsBell summary={stockAlerts} />
         )}

@@ -17,6 +17,7 @@ import { useRouter } from 'next/navigation'
 import { useActionState, useState } from 'react'
 import { toast } from 'sonner'
 import { updateProfileAction } from './profile-actions'
+import { ThemeModeSelector } from './theme-toggle'
 
 interface ProfileButtonProps {
   user: {
@@ -133,6 +134,11 @@ export function ProfileButton({ user }: ProfileButtonProps) {
                 value={user.unit ? user.unit.name : 'Acesso Global (Matriz)'}
                 className="bg-surface-container opacity-70"
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Aparência do Sistema</Label>
+              <ThemeModeSelector />
             </div>
 
             <div className="border-surface-container flex flex-wrap items-center justify-between gap-2 border-t pt-4">

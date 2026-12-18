@@ -93,6 +93,14 @@ const RATING_META = [
   { key: 'BAD' as const, label: 'Ruim', color: '#ef4444' },
 ]
 
+const CHART_TOOLTIP_STYLE = {
+  backgroundColor: 'var(--color-surface-container-lowest)',
+  borderColor: 'var(--color-surface-container)',
+  color: 'var(--color-on-surface)',
+  borderRadius: '0.5rem',
+  fontSize: '12px',
+}
+
 function formatBRL(val: number) {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -827,6 +835,7 @@ export function DashboardContent({
                         width={62}
                       />
                       <Tooltip
+                        contentStyle={CHART_TOOLTIP_STYLE}
                         formatter={(val) => [
                           formatBRL(Number(val ?? 0)),
                           'Fechamentos',
@@ -935,6 +944,7 @@ export function DashboardContent({
                         width={62}
                       />
                       <Tooltip
+                        contentStyle={CHART_TOOLTIP_STYLE}
                         formatter={(val, name) => [
                           formatBRL(Number(val ?? 0)),
                           name === 'entries' ? 'Entradas' : 'Saídas',
@@ -1059,7 +1069,7 @@ export function DashboardContent({
                               <Cell key={entry.name} fill={entry.color} />
                             ))}
                           </Pie>
-                          <Tooltip />
+                          <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
@@ -1272,6 +1282,7 @@ export function DashboardContent({
                       />
                       <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
                       <Tooltip
+                        contentStyle={CHART_TOOLTIP_STYLE}
                         formatter={(val) => [
                           `${Number(val ?? 0)} recoleta(s)`,
                           'Total',

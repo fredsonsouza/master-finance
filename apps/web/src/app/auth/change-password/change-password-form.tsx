@@ -1,5 +1,6 @@
 'use client'
 
+import { ThemeToggle } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -39,7 +40,10 @@ export function ChangePasswordForm({
   )
 
   return (
-    <div className="bg-background flex min-h-dvh w-full items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+    <div className="relative bg-background flex min-h-dvh w-full items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
           <h1 className="font-display text-primary text-3xl sm:text-4xl font-bold tracking-tight">

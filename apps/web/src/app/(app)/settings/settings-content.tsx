@@ -84,9 +84,12 @@ interface SettingsContentProps {
 }
 
 const DEPARTMENT_TYPE_BADGE_CLASSES: Record<DepartmentType, string> = {
-  GENERAL: 'bg-slate-100 text-slate-700 border-slate-200',
-  RECEPTION: 'bg-sky-50 text-sky-700 border-sky-200',
-  COLLECTION: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  GENERAL:
+    'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700',
+  RECEPTION:
+    'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30',
+  COLLECTION:
+    'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30',
 }
 
 export function SettingsContent({
@@ -554,7 +557,7 @@ export function SettingsContent({
                                   </span>
                                 ) : (
                                   <div className="flex flex-wrap items-center gap-1.5 max-w-[360px]">
-                                    <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 text-[11px] font-medium">
+                                    <span className="inline-flex items-center rounded-full bg-surface-container text-on-surface-variant border border-outline-variant/40 px-2 py-0.5 text-[11px] font-medium">
                                       {ROLE_LABELS.EMPLOYEE}
                                     </span>
                                     {perms.length === 0 ? (
