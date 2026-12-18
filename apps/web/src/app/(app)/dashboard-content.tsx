@@ -931,7 +931,45 @@ export function DashboardContent({
                       data={overview.inventory.dailyFlow}
                       margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.18} />
+                      <defs>
+                        <linearGradient
+                          id="invEntriesFill"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="5%"
+                            stopColor="#38bdf8"
+                            stopOpacity={0.28}
+                          />
+                          <stop
+                            offset="95%"
+                            stopColor="#38bdf8"
+                            stopOpacity={0}
+                          />
+                        </linearGradient>
+                        <linearGradient
+                          id="invExitsFill"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop
+                            offset="5%"
+                            stopColor="#fb7185"
+                            stopOpacity={0.26}
+                          />
+                          <stop
+                            offset="95%"
+                            stopColor="#fb7185"
+                            stopOpacity={0}
+                          />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.16} />
                       <XAxis
                         dataKey="date"
                         tickFormatter={formatShortDay}
@@ -956,17 +994,15 @@ export function DashboardContent({
                       <Area
                         type="monotone"
                         dataKey="entries"
-                        stroke="#10b981"
-                        fill="#10b981"
-                        fillOpacity={0.18}
+                        stroke="#38bdf8"
+                        fill="url(#invEntriesFill)"
                         strokeWidth={2}
                       />
                       <Area
                         type="monotone"
                         dataKey="exits"
-                        stroke="#ef4444"
-                        fill="#ef4444"
-                        fillOpacity={0.14}
+                        stroke="#fb7185"
+                        fill="url(#invExitsFill)"
                         strokeWidth={2}
                       />
                     </AreaChart>

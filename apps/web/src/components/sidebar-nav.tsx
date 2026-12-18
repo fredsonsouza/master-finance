@@ -99,7 +99,7 @@ export function SidebarNav({
           className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
             pathname === '/'
               ? 'bg-primary/10 text-primary font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+              : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
           }`}
         >
           <LayoutDashboard className="h-4 w-4 shrink-0" />
@@ -116,7 +116,7 @@ export function SidebarNav({
             className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
               isStockActive
                 ? 'text-primary bg-primary/5'
-                : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -139,7 +139,7 @@ export function SidebarNav({
                 className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   pathname.startsWith('/stock-requests')
                     ? 'bg-primary/15 text-primary font-semibold'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <ClipboardList className="h-3.5 w-3.5 shrink-0" />
@@ -156,7 +156,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/nfe-inbox')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <Inbox className="h-3.5 w-3.5 shrink-0" />
@@ -167,7 +167,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/transactions')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
@@ -181,7 +181,7 @@ export function SidebarNav({
                   className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     pathname.startsWith('/items')
                       ? 'bg-primary/15 text-primary font-semibold'
-                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                      : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                   }`}
                 >
                   <Package className="h-3.5 w-3.5 shrink-0" />
@@ -194,7 +194,7 @@ export function SidebarNav({
                   className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     pathname.startsWith('/stock-audit')
                       ? 'bg-primary/15 text-primary font-semibold'
-                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                      : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                   }`}
                 >
                   <CalendarClock className="h-3.5 w-3.5 shrink-0" />
@@ -207,7 +207,7 @@ export function SidebarNav({
                   className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     pathname.startsWith('/reports')
                       ? 'bg-primary/15 text-primary font-semibold'
-                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                      : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                   }`}
                 >
                   <BarChart3 className="h-3.5 w-3.5 shrink-0" />
@@ -232,7 +232,7 @@ export function SidebarNav({
             className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
               isFinancialActive
                 ? 'text-primary bg-primary/5'
-                : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -255,7 +255,7 @@ export function SidebarNav({
                 className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   pathname.startsWith('/cash-closures')
                     ? 'bg-primary/15 text-primary font-semibold'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <Wallet className="h-3.5 w-3.5 shrink-0" />
@@ -274,7 +274,7 @@ export function SidebarNav({
           className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
             isRhActive
               ? 'text-primary bg-primary/5'
-              : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+              : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
           }`}
         >
           <div className="flex items-center gap-2.5">
@@ -296,7 +296,7 @@ export function SidebarNav({
                 className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   pathname.startsWith('/evaluations')
                     ? 'bg-primary/15 text-primary font-semibold'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <Star className="h-3.5 w-3.5 shrink-0" />
@@ -309,7 +309,7 @@ export function SidebarNav({
               className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 pathname.startsWith('/hr-reports')
                   ? 'bg-primary/15 text-primary font-semibold'
-                  : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                  : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
               }`}
             >
               <FileText className="h-3.5 w-3.5 shrink-0" />
@@ -322,7 +322,7 @@ export function SidebarNav({
                 className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   pathname.startsWith('/birthdays')
                     ? 'bg-primary/15 text-primary font-semibold'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <Cake className="h-3.5 w-3.5 shrink-0" />
@@ -338,7 +338,7 @@ export function SidebarNav({
                 className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isEmployeesActive
                     ? 'text-primary font-semibold bg-primary/10'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -362,7 +362,7 @@ export function SidebarNav({
                       className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                         pathname === '/employees'
                           ? 'bg-primary/15 text-primary font-semibold'
-                          : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                          : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                       }`}
                     >
                       <UserCheck className="h-3.5 w-3.5 shrink-0" />
@@ -375,7 +375,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/employees/requests')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
@@ -391,7 +391,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/employees/submissions')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <FileUp className="h-3.5 w-3.5 shrink-0" />
@@ -417,7 +417,7 @@ export function SidebarNav({
             className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
               isLabActive
                 ? 'text-primary bg-primary/5'
-                : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -438,7 +438,7 @@ export function SidebarNav({
                 className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   pathname.startsWith('/collections')
                     ? 'bg-primary/15 text-primary font-semibold'
-                    : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                    : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                 }`}
               >
                 <Syringe className="h-3.5 w-3.5 shrink-0" />
@@ -459,7 +459,7 @@ export function SidebarNav({
               className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
                 isSettingsActive
                   ? 'text-primary bg-primary/5'
-                  : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                  : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
               }`}
             >
               <div className="flex items-center gap-2.5">
@@ -483,7 +483,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/settings')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
@@ -496,7 +496,7 @@ export function SidebarNav({
                     className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                       pathname.startsWith('/logs')
                         ? 'bg-primary/15 text-primary font-semibold'
-                        : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-primary'
+                        : 'text-on-surface-variant hover:bg-surface-variant hover:text-primary'
                     }`}
                   >
                     <History className="h-3.5 w-3.5 shrink-0" />

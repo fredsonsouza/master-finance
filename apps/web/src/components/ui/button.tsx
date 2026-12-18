@@ -30,11 +30,11 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         break
       case 'secondary':
         variantStyles =
-          'bg-secondary text-on-secondary hover:bg-secondary-container hover:text-on-secondary-container'
+          'border border-primary/25 bg-primary/10 text-primary hover:bg-primary/20'
         break
       case 'outline':
         variantStyles =
-          'border border-outline bg-surface text-on-surface hover:bg-surface-variant hover:text-on-surface-variant'
+          'border border-outline bg-surface text-on-surface hover:bg-surface-variant hover:border-primary/40'
         break
       case 'ghost':
         variantStyles = 'hover:bg-surface-variant text-on-surface'

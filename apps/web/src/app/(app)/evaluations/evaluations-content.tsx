@@ -1130,7 +1130,7 @@ export function EvaluationsContent({
             </Button>
             <Button
               variant="default"
-              className="bg-error text-white hover:bg-error/90 cursor-pointer"
+              className="bg-error text-on-error hover:bg-error/90 cursor-pointer"
               onClick={handleConfirmDelete}
               disabled={isSubmitting}
             >

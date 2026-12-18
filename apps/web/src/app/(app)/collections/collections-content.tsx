@@ -216,7 +216,7 @@ export function CollectionsContent({
                         {visibleExams.map((exam, i) => (
                           <span
                             key={i}
-                            className="inline-flex items-center rounded-md bg-secondary-container px-2 py-1 text-xs font-medium text-on-secondary-container ring-1 ring-inset ring-secondary/20"
+                            className="inline-flex items-center rounded-md bg-primary/10 px-2 py-1 text-xs font-medium text-primary ring-1 ring-inset ring-primary/25"
                           >
                             {exam}
                           </span>
