@@ -131,13 +131,13 @@ export function StockReceiptDialog({
         </DialogHeader>
 
         {/* Preview Stage */}
-        <div className="flex-1 overflow-y-auto bg-surface-container-low p-6 flex justify-center">
+        <div className="flex-1 overflow-y-auto overflow-x-auto bg-surface-container-low p-3 sm:p-6">
           <div
             ref={printRef}
-            className={`bg-white text-zinc-900 shadow-sm border border-zinc-200 ${
+            className={`mx-auto bg-white text-zinc-900 shadow-sm border border-zinc-200 ${
               isThermal
                 ? 'w-[302px] p-4 font-mono text-[11px] leading-snug'
-                : 'w-full max-w-[740px] p-8 font-sans text-xs leading-relaxed'
+                : 'w-full max-w-[740px] p-4 sm:p-8 font-sans text-xs leading-relaxed'
             }`}
           >
             {/* Header */}

@@ -39,10 +39,10 @@ export function ChangePasswordForm({
   )
 
   return (
-    <div className="bg-background flex min-h-screen min-w-80 items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
+    <div className="bg-background flex min-h-dvh w-full items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <h1 className="font-display text-primary text-4xl font-bold tracking-tight">
+          <h1 className="font-display text-primary text-3xl sm:text-4xl font-bold tracking-tight">
             Master Admin
           </h1>
           <p className="text-on-surface-variant mt-2 text-sm">

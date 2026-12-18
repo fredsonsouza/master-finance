@@ -1044,7 +1044,7 @@ export function EmployeesContent({
       {/* Filter Bar */}
       <Card className="border-outline-variant/20 bg-surface shadow-sm p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px]">
+          <div className="relative w-full sm:flex-1 sm:min-w-[240px]">
             <Search className="h-4 w-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={search}
@@ -2688,8 +2688,8 @@ export function EmployeesContent({
                   </div>
                 </div>
 
-                <div className="border border-outline-variant/25 rounded-lg overflow-hidden">
-                  <table className="w-full text-xs">
+                <div className="border border-outline-variant/25 rounded-lg overflow-x-auto">
+                  <table className="w-full min-w-[540px] text-xs">
                     <thead className="bg-surface-container-low text-on-surface-variant">
                       <tr>
                         <th className="py-2 px-3 text-left">Dia</th>

@@ -142,7 +142,7 @@ export function BirthdayAlertsBell({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-surface-container bg-surface shadow-xl z-50 overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150">
+        <div className="fixed inset-x-3 top-[4.25rem] sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 max-w-[calc(100vw-1.5rem)] rounded-xl border border-surface-container bg-surface shadow-xl z-50 overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150">
           <div className="flex items-center justify-between border-b border-surface-container bg-surface-container/40 px-4 py-3">
             <div className="flex items-center gap-2">
               <Cake className="h-4 w-4 text-primary" />

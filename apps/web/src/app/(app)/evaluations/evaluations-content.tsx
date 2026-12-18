@@ -454,7 +454,7 @@ export function EvaluationsContent({
                     type="month"
                     value={selectedPodiumMonth}
                     onChange={(e) => handlePodiumMonthChange(e.target.value)}
-                    className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer w-38"
+                    className="h-9 w-full sm:w-38 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
                     title="Mês de Referência do Pódio"
                   />
                 </div>
@@ -465,7 +465,7 @@ export function EvaluationsContent({
                   <select
                     value={selectedPodiumUnitId}
                     onChange={(e) => handlePodiumUnitChange(e.target.value)}
-                    className="h-9 rounded-md border border-outline bg-surface text-on-surface px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer sm:w-50"
+                    className="h-9 w-full sm:w-50 rounded-md border border-outline bg-surface text-on-surface px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
                   >
                     <option value="">Escolha uma unidade</option>
                     {units.map((u) => (

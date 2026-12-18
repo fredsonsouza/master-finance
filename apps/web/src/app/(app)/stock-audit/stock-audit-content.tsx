@@ -773,7 +773,7 @@ export function StockAuditContent({
                 }}
                 className="flex flex-wrap items-center gap-2.5"
               >
-                <div className="relative flex-1 min-w-[200px]">
+                <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-on-surface-variant" />
                   <Input
                     value={lvlSearch}

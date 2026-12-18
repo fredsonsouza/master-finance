@@ -421,7 +421,7 @@ export function ImportNfeDialog({
       )}
 
       <DialogContent className="max-w-5xl max-h-[93vh] !flex flex-col gap-0 !p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-4 border-b border-outline/15 shrink-0">
+        <DialogHeader className="px-4 sm:px-6 pt-5 pb-4 border-b border-outline/15 shrink-0">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <FileCode2 className="h-5 w-5 text-primary" />
             Importar Nota Fiscal Eletrônica (XML NF-e / FSist)
@@ -433,7 +433,7 @@ export function ImportNfeDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
           {!parseResult ? (
             <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 py-14 px-6 text-center space-y-4">
               <div className="rounded-full bg-primary/15 p-4 text-primary">

@@ -1051,7 +1051,7 @@ export function SettingsContent({
                     Nenhuma categoria encontrada.
                   </div>
                 ) : (
-                  <div className="border-surface-container overflow-hidden rounded-md border">
+                  <div className="border-surface-container overflow-x-auto rounded-md border">
                     <table className="w-full text-left text-sm">
                       <thead className="bg-surface-container-highest/50 text-xs font-semibold uppercase text-on-surface-variant">
                         <tr>

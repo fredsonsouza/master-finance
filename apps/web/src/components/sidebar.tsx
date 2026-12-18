@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react'
 import { signOutAction } from '@/app/auth/sign-out-action'
 import { auth } from '@/auth/auth'
 import { hasAnyPermission, hasPermission } from '@/lib/permissions'
+import { MobileSidebarDrawer } from './mobile-nav-provider'
 import { SidebarNav } from './sidebar-nav'
 
 export async function Sidebar() {
@@ -51,8 +52,8 @@ export async function Sidebar() {
     'employees:manage',
   ])
 
-  return (
-    <aside className="h-full w-64 shrink-0 border-r border-surface-container bg-surface flex flex-col">
+  const sidebarBody = (
+    <>
       <div className="p-6 shrink-0">
         <h1 className="font-display text-2xl font-bold text-primary">
           Master Admin
@@ -81,13 +82,25 @@ export async function Sidebar() {
         <form action={signOutAction}>
           <button
             type="submit"
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs font-medium text-error hover:bg-error-container transition-colors cursor-pointer"
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-xs font-medium text-error hover:bg-error-container transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
             <span>Sair</span>
           </button>
         </form>
       </div>
-    </aside>
+    </>
+  )
+
+  return (
+    <>
+      {/* Desktop persistent sidebar (lg+) */}
+      <aside className="hidden lg:flex h-full w-64 shrink-0 border-r border-surface-container bg-surface flex-col">
+        {sidebarBody}
+      </aside>
+
+      {/* Mobile & Tablet slide-over drawer (< lg) */}
+      <MobileSidebarDrawer>{sidebarBody}</MobileSidebarDrawer>
+    </>
   )
 }

@@ -106,15 +106,15 @@ export function CollectionsContent({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center flex-1 gap-4">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center flex-1 gap-3">
+          <div className="relative flex-1 sm:min-w-[220px] sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-on-surface-variant" />
             <Input
               placeholder="Buscar por paciente ou código..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
+              className="pl-10 w-full"
             />
           </div>
 
@@ -122,7 +122,7 @@ export function CollectionsContent({
             <select
               value={unitFilter}
               onChange={(e) => setUnitFilter(e.target.value)}
-              className="flex h-10 rounded-md border border-input bg-surface px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex h-10 w-full sm:w-auto rounded-md border border-input bg-surface px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <option value="ALL">Todas as unidades</option>
               {units.map((u) => (
@@ -162,7 +162,7 @@ export function CollectionsContent({
       </div>
 
       <div className="rounded-xl border border-surface-container bg-surface overflow-x-auto shadow-sm">
-        <table className="w-full text-left text-sm border-collapse min-width: 800px">
+        <table className="w-full text-left text-sm border-collapse min-w-[800px]">
           <thead className="bg-surface-container-lowest text-on-surface-variant font-medium">
             <tr className="border-b border-surface-container">
               <th className="p-4 font-medium">Data Solicitada</th>
@@ -173,7 +173,7 @@ export function CollectionsContent({
               <th className="p-4 font-medium">Coletador</th>
               <th className="p-4 font-medium">Motivo</th>
               <th className="p-4 font-medium">Pendência / Avisado</th>
-              {canManageCollections && <th className="p-4  width: 100px"></th>}
+              {canManageCollections && <th className="p-4 w-[100px]"></th>}
             </tr>
           </thead>
           <tbody>

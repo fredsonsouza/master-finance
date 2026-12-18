@@ -83,12 +83,12 @@ export function SidebarNav({
   const isSettingsActive =
     pathname.startsWith('/settings') || pathname.startsWith('/logs')
 
-  const [isStockOpen, setIsStockOpen] = useState(false)
-  const [isFinancialOpen, setIsFinancialOpen] = useState(false)
-  const [isRhOpen, setIsRhOpen] = useState(false)
-  const [isEmployeesOpen, setIsEmployeesOpen] = useState(false)
-  const [isLabOpen, setIsLabOpen] = useState(false)
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [isStockOpen, setIsStockOpen] = useState(isStockActive)
+  const [isFinancialOpen, setIsFinancialOpen] = useState(isFinancialActive)
+  const [isRhOpen, setIsRhOpen] = useState(isRhActive)
+  const [isEmployeesOpen, setIsEmployeesOpen] = useState(isEmployeesActive)
+  const [isLabOpen, setIsLabOpen] = useState(isLabActive)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(isSettingsActive)
 
   return (
     <nav className="flex-1 px-3 space-y-1.5 overflow-y-auto">

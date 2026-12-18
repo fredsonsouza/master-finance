@@ -325,7 +325,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl w-[95vw] max-h-[92vh] !flex flex-col gap-0 !p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
+        <DialogHeader className="px-4 sm:px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
           <DialogTitle className="flex items-center gap-2 text-primary">
             <Sparkles className="h-5 w-5" />
             <span>{titleText}</span>
@@ -333,7 +333,7 @@ export function BirthdayCardDialog(props: BirthdayCardDialogProps) {
           <DialogDescription>{descriptionText}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Controls */}
             <div className="lg:col-span-5 space-y-4">

@@ -486,8 +486,8 @@ export function DashboardContent({
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <div className="flex items-center gap-2.5">
-            <LayoutDashboard className="h-7 w-7 text-primary" />
-            <h1 className="font-display text-primary text-3xl font-bold">
+            <LayoutDashboard className="h-6 w-6 sm:h-7 sm:w-7 text-primary shrink-0" />
+            <h1 className="font-display text-primary text-2xl sm:text-3xl font-bold">
               Dashboard
             </h1>
           </div>
@@ -499,9 +499,9 @@ export function DashboardContent({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
           {/* Period Selector Pills */}
-          <div className="inline-flex items-center rounded-lg border border-surface-container bg-surface-container-lowest p-1">
+          <div className="inline-flex items-center overflow-x-auto max-w-full rounded-lg border border-surface-container bg-surface-container-lowest p-1">
             {PERIOD_OPTIONS.map((opt) => {
               const active = overview.period === opt.value
               return (

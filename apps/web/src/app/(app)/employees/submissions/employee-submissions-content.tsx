@@ -592,7 +592,7 @@ export function EmployeeSubmissionsContent({
       {/* Filter Bar */}
       <Card className="border-outline-variant/20 bg-surface shadow-sm p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px]">
+          <div className="relative w-full sm:flex-1 sm:min-w-[240px]">
             <Search className="h-4 w-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={search}
@@ -647,7 +647,7 @@ export function EmployeeSubmissionsContent({
                 setEmployeeFilter(val)
                 loadSubmissions({ employeeId: val, page: 1 })
               }}
-              className="h-10 rounded-md border border-outline bg-surface px-3 text-sm text-on-surface max-w-[240px] focus-visible:outline-none focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary"
+              className="h-10 w-full sm:w-auto sm:max-w-[240px] rounded-md border border-outline bg-surface px-3 text-sm text-on-surface focus-visible:outline-none focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary"
             >
               <option value="ALL">Todos os Colaboradores</option>
               {employees.map((emp) => (

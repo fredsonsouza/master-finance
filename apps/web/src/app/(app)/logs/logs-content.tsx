@@ -241,7 +241,7 @@ export function LogsContent({
             <select
               value={activeResource}
               onChange={(e) => applyFilters({ resource: e.target.value })}
-              className="h-10 rounded-md border border-surface-container bg-surface-container-lowest px-3 py-1 text-sm outline-none focus:border-primary min-w-[160px] text-on-surface"
+              className="h-10 w-full sm:w-auto sm:min-w-[160px] rounded-md border border-surface-container bg-surface-container-lowest px-3 py-1 text-sm outline-none focus:border-primary text-on-surface"
             >
               <option value="">Todos os Recursos</option>
               <option value="USER">Usuários</option>
@@ -254,6 +254,8 @@ export function LogsContent({
               <option value="SUPPLIER">Fornecedor</option>
               <option value="PARTNER">Conveniado</option>
               <option value="STOCK_REQUEST">Solicitação de Materiais</option>
+              <option value="FISCAL_CERTIFICATE">Certificado SEFAZ A1</option>
+              <option value="SEFAZ_INBOX">Caixa NF-e (SEFAZ)</option>
               <option value="CASH_CLOSURE">Fechamento de Caixa</option>
               <option value="COLLECTION">Recoletas</option>
               <option value="AUTH">Autenticação</option>
@@ -262,7 +264,7 @@ export function LogsContent({
             <select
               value={activeAction}
               onChange={(e) => applyFilters({ action: e.target.value })}
-              className="h-10 rounded-md border border-surface-container bg-surface-container-lowest px-3 py-1 text-sm outline-none focus:border-primary min-w-[140px] text-on-surface"
+              className="h-10 w-full sm:w-auto sm:min-w-[140px] rounded-md border border-surface-container bg-surface-container-lowest px-3 py-1 text-sm outline-none focus:border-primary text-on-surface"
             >
               <option value="">Todas as Ações</option>
               <option value="CREATE">Criação</option>

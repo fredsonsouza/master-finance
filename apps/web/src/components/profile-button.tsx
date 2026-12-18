@@ -101,7 +101,7 @@ export function ProfileButton({ user }: ProfileButtonProps) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Identificador / Matrícula</Label>
                 <Input
@@ -135,7 +135,7 @@ export function ProfileButton({ user }: ProfileButtonProps) {
               />
             </div>
 
-            <div className="border-surface-container flex items-center justify-between border-t pt-4">
+            <div className="border-surface-container flex flex-wrap items-center justify-between gap-2 border-t pt-4">
               <Button
                 type="button"
                 variant="outline"

@@ -26,14 +26,14 @@ export function DashboardUnitFilter({ units, selectedUnitId }: Props) {
   if (units.length === 0) return null
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 w-full sm:w-auto">
       <span className="text-on-surface-variant text-sm font-medium whitespace-nowrap">
         Unidade:
       </span>
       <select
         value={selectedUnitId || ''}
         onChange={(e) => handleUnitChange(e.target.value)}
-        className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none sm:w-60"
+        className="border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-10 flex-1 sm:flex-initial w-full cursor-pointer rounded-md border px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none sm:w-60"
       >
         <option value="">Todas as Unidades</option>
         {units.map((unit) => (

@@ -1066,7 +1066,7 @@ export function CreateStockMovementDialog({
             {txType === 'EXIT' && (
               <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-outline/10 space-y-2">
                 <div className="flex flex-wrap items-end gap-2.5">
-                  <div className="flex-1 min-w-[240px] space-y-1">
+                  <div className="w-full sm:flex-1 sm:min-w-[240px] space-y-1">
                     <Label className="text-xs">
                       Solicitante / Portador (Quem está retirando)
                     </Label>
@@ -1103,7 +1103,7 @@ export function CreateStockMovementDialog({
                   </div>
 
                   {requesterSelection === 'manual' && (
-                    <div className="flex-1 min-w-[200px] space-y-1">
+                    <div className="w-full sm:flex-1 sm:min-w-[200px] space-y-1">
                       <Label className="text-xs">Nome do Recebedor *</Label>
                       <Input
                         value={manualRequesterName}

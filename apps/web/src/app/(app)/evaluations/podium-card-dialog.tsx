@@ -433,7 +433,7 @@ export function PodiumCardDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl w-[95vw] max-h-[92vh] !flex flex-col gap-0 !p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
+        <DialogHeader className="px-4 sm:px-6 pt-5 pb-3 border-b border-surface-container shrink-0">
           <DialogTitle className="flex items-center gap-2 text-primary">
             <Crown className="h-5 w-5 text-amber-500" />
             <span>Cards do Pódio — {unitName}</span>
@@ -453,7 +453,7 @@ export function PodiumCardDialog({
           className="hidden"
         />
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
           {/* Mode / Winner Tabs */}
           <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-surface-container/70">
             <button

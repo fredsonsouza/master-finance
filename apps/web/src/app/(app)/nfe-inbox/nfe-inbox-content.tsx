@@ -334,8 +334,8 @@ export function NfeInboxContent({
       {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-display font-bold text-primary flex items-center gap-2.5">
-            <Inbox className="h-7 w-7" />
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-primary flex items-center gap-2.5">
+            <Inbox className="h-6 w-6 sm:h-7 sm:w-7 shrink-0" />
             Caixa de Entrada de NF-es (SEFAZ)
           </h1>
           <p className="text-sm text-on-surface-variant">
@@ -351,7 +351,7 @@ export function NfeInboxContent({
               <select
                 value={syncCertId}
                 onChange={(e) => setSyncCertId(e.target.value)}
-                className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer max-w-[240px]"
+                className="h-9 w-full sm:w-auto sm:max-w-[240px] rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
                 title="Escolha o CNPJ para sincronizar com a SEFAZ"
               >
                 {certificates.map((c) => (

@@ -478,7 +478,7 @@ export function SefazCertificatesPanel({ initialData, units }: Props) {
                     </div>
 
                     {/* Metrics Grid */}
-                    <div className="grid grid-cols-3 gap-2 rounded-lg bg-surface-container-lowest p-2.5 text-[11px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-surface-container-lowest p-2.5 text-[11px]">
                       <div>
                         <p className="text-on-surface-variant">Último NSU</p>
                         <p className="font-mono font-bold text-on-surface">
