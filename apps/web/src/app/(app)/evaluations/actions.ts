@@ -10,7 +10,11 @@ import { revalidatePath } from 'next/cache'
 export async function fetchEvaluationsAction(params?: {
   sellerId?: string | null
   unitId?: string | null
+  departmentId?: string | null
+  excludeSeparateDepts?: boolean
   podiumUnitId?: string | null
+  podiumDepartmentId?: string | null
+  podiumExcludeSeparateDepts?: boolean
   podiumMonth?: string | null
   startDate?: string | null
   endDate?: string | null

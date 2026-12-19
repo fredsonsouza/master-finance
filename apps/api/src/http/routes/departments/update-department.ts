@@ -25,6 +25,7 @@ export async function updateDepartment(app: FastifyInstance) {
           body: z.object({
             name: z.string().trim().min(2).optional(),
             type: z.enum(['GENERAL', 'RECEPTION', 'COLLECTION']).optional(),
+            separatePodium: z.boolean().optional(),
           }),
           response: {
             204: z.null(),
@@ -55,7 +56,7 @@ export async function updateDepartment(app: FastifyInstance) {
         }
 
         const { departmentId } = request.params
-        const { name, type } = request.body
+        const { name, type, separatePodium } = request.body
 
         const existing = await prisma.department.findUnique({
           where: { id: departmentId },
@@ -80,11 +81,20 @@ export async function updateDepartment(app: FastifyInstance) {
           }
         }
 
+        const nextType = type ?? existing.type
+        const nextSeparatePodium =
+          nextType !== 'RECEPTION'
+            ? false
+            : separatePodium !== undefined
+              ? separatePodium
+              : existing.separatePodium
+
         const updated = await prisma.department.update({
           where: { id: departmentId },
           data: {
             ...(name !== undefined ? { name } : {}),
             ...(type !== undefined ? { type } : {}),
+            separatePodium: nextSeparatePodium,
           },
         })
 
@@ -93,7 +103,7 @@ export async function updateDepartment(app: FastifyInstance) {
           action: 'UPDATE',
           resource: 'DEPARTMENT',
           resourceId: departmentId,
-          details: `Atualizou o departamento ${existing.name} -> ${updated.name} (Tipo: ${updated.type})`,
+          details: `Atualizou o departamento ${existing.name} -> ${updated.name} (Tipo: ${updated.type}${updated.separatePodium ? ', Pódio Separado' : ''})`,
         })
 
         return reply.status(204).send(null)

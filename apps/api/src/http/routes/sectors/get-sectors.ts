@@ -15,15 +15,24 @@ export async function getSectors(app: FastifyInstance) {
       {
         schema: {
           tags: ['sectors'],
-          summary: 'Get all sectors',
+          summary: 'Get all sectors (optionally filtered by unitId)',
           security: [{ bearerAuth: [] }],
-
+          querystring: z.object({
+            unitId: z.string().uuid().optional(),
+          }),
           response: {
             200: z.object({
               sectors: z.array(
                 z.object({
                   id: z.uuid(),
                   name: z.string(),
+                  unitIds: z.array(z.string().uuid()),
+                  units: z.array(
+                    z.object({
+                      id: z.string().uuid(),
+                      name: z.string(),
+                    })
+                  ),
                   createdAt: z.date(),
                   updatedAt: z.date(),
                 })
@@ -53,10 +62,44 @@ export async function getSectors(app: FastifyInstance) {
           throw new UnauthorizedError('You are not allowed to view sectors.')
         }
 
-        const sectors = await prisma.sector.findMany({
+        const { unitId } = request.query
+
+        const rawSectors = await prisma.sector.findMany({
+          where: unitId
+            ? {
+                OR: [
+                  { unitSectors: { none: {} } },
+                  { unitSectors: { some: { unitId } } },
+                ],
+              }
+            : undefined,
+          include: {
+            unitSectors: {
+              include: {
+                unit: { select: { id: true, name: true } },
+              },
+              orderBy: { unit: { name: 'asc' } },
+            },
+          },
           orderBy: {
             createdAt: 'desc',
           },
+        })
+
+        const sectors = rawSectors.map((s) => {
+          const linked = Array.isArray((s as any).unitSectors)
+            ? (s as any).unitSectors.map(
+                (us: { unit: { id: string; name: string } }) => us.unit
+              )
+            : []
+          return {
+            id: s.id,
+            name: s.name,
+            unitIds: linked.map((u: { id: string }) => u.id),
+            units: linked,
+            createdAt: s.createdAt,
+            updatedAt: s.updatedAt,
+          }
         })
 
         return reply.status(200).send({ sectors })

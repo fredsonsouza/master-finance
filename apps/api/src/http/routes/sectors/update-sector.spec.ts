@@ -18,6 +18,22 @@ vi.mock('@/lib/prisma', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    unitSector: {
+      deleteMany: vi.fn(),
+      createMany: vi.fn(),
+    },
+    auditLog: {
+      create: vi.fn(),
+    },
+    $transaction: vi.fn(async (cb: any) =>
+      cb({
+        sector: { update: prisma.sector.update },
+        unitSector: {
+          deleteMany: prisma.unitSector.deleteMany,
+          createMany: prisma.unitSector.createMany,
+        },
+      })
+    ),
   },
 }))
 
@@ -51,7 +67,20 @@ describe('Update Sector Unit Test', () => {
   test('should successfully update a sector', async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
       id: '123e4567-e89b-12d3-a456-426614174000',
-      role: 'EMPLOYEE', permissions: ['scope:all_units', 'dashboard:view', 'reports:view', 'transactions:manage', 'items:manage', 'cash_closures:manage', 'collections:manage', 'evaluations:manage', 'employees:manage', 'hr_reports:manage', 'settings:structure'],
+      role: 'EMPLOYEE',
+      permissions: [
+        'scope:all_units',
+        'dashboard:view',
+        'reports:view',
+        'transactions:manage',
+        'items:manage',
+        'cash_closures:manage',
+        'collections:manage',
+        'evaluations:manage',
+        'employees:manage',
+        'hr_reports:manage',
+        'settings:structure',
+      ],
     } as any)
 
     vi.mocked(prisma.sector.findUnique).mockResolvedValueOnce({
@@ -75,6 +104,46 @@ describe('Update Sector Unit Test', () => {
       data: {
         name: 'New Sector',
       },
+    })
+  })
+
+  test('should sync linked unitIds when updating a sector', async () => {
+    const unitA = '33333333-3333-4333-8333-333333333331'
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: '123e4567-e89b-12d3-a456-426614174000',
+      role: 'ADMIN',
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.sector.findUnique).mockResolvedValueOnce({
+      id: '223e4567-e89b-12d3-a456-426614174001',
+      name: 'Call Center',
+    } as any)
+    vi.mocked(prisma.sector.update).mockResolvedValueOnce({
+      id: '223e4567-e89b-12d3-a456-426614174001',
+      name: 'Call Center',
+    } as any)
+
+    const response = await app.inject({
+      method: 'PUT',
+      url: '/sectors/223e4567-e89b-12d3-a456-426614174001',
+      payload: {
+        name: 'Call Center',
+        unitIds: [unitA],
+      },
+    })
+
+    expect(response.statusCode).toBe(204)
+    expect(prisma.unitSector.deleteMany).toHaveBeenCalledWith({
+      where: { sectorId: '223e4567-e89b-12d3-a456-426614174001' },
+    })
+    expect(prisma.unitSector.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          sectorId: '223e4567-e89b-12d3-a456-426614174001',
+          unitId: unitA,
+        },
+      ],
+      skipDuplicates: true,
     })
   })
 })

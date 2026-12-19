@@ -3,6 +3,8 @@ import { api } from './api-client'
 export interface Sector {
   id: string
   name: string
+  unitIds?: string[]
+  units?: { id: string; name: string }[]
   createdAt: string
   updatedAt: string
 }

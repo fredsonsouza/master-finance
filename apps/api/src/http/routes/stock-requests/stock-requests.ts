@@ -98,6 +98,7 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
                 z.object({
                   id: z.string().uuid(),
                   name: z.string(),
+                  unitIds: z.array(z.string().uuid()),
                 })
               ),
               units: z.array(
@@ -137,7 +138,11 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
             orderBy: { name: 'asc' },
           }),
           prisma.sector.findMany({
-            select: { id: true, name: true },
+            select: {
+              id: true,
+              name: true,
+              unitSectors: { select: { unitId: true } },
+            },
             orderBy: { name: 'asc' },
           }),
           hasAllUnits
@@ -155,7 +160,15 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
             unitOfMeasure: it.unitOfMeasure,
             categoryName: it.category?.name ?? null,
           })),
-          sectors,
+          sectors: sectors.map((s) => ({
+            id: s.id,
+            name: s.name,
+            unitIds: Array.isArray((s as any).unitSectors)
+              ? (s as any).unitSectors.map(
+                  (us: { unitId: string }) => us.unitId
+                )
+              : [],
+          })),
           units,
         })
       }

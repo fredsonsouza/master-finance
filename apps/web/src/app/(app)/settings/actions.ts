@@ -63,10 +63,22 @@ export async function createUnitAction(data: FormData) {
 export async function createSectorAction(data: FormData) {
   const { token } = await auth()
   const name = data.get('name') as string
+  const unitIdsJson = data.get('unitIdsJson') as string | null
+  let unitIds: string[] = []
+  if (unitIdsJson) {
+    try {
+      unitIds = JSON.parse(unitIdsJson) as string[]
+    } catch {
+      unitIds = []
+    }
+  }
 
   try {
-    await createSector(token, { name })
+    await createSector(token, { name, unitIds })
+    updateTag('sectors')
     revalidatePath('/settings')
+    revalidatePath('/transactions')
+    revalidatePath('/stock-requests')
     return { success: true, message: null }
   } catch (err: unknown) {
     return { success: false, message: 'Erro ao criar setor.' }
@@ -76,6 +88,7 @@ export async function createSectorAction(data: FormData) {
 export async function createDepartmentAction(data: {
   name: string
   type: DepartmentType
+  separatePodium?: boolean
 }) {
   const { token } = await auth()
   try {
@@ -83,6 +96,7 @@ export async function createDepartmentAction(data: {
     updateTag('departments')
     revalidatePath('/settings')
     revalidatePath('/employees')
+    revalidatePath('/evaluations')
     return { success: true, message: null }
   } catch (err: unknown) {
     let msg = 'Erro ao criar departamento.'
@@ -98,7 +112,7 @@ export async function createDepartmentAction(data: {
 
 export async function updateDepartmentAction(
   id: string,
-  data: { name?: string; type?: DepartmentType }
+  data: { name?: string; type?: DepartmentType; separatePodium?: boolean }
 ) {
   const { token } = await auth()
   try {
@@ -239,11 +253,21 @@ export async function deleteSectorAction(id: string) {
 export async function updateSectorAction(id: string, data: FormData) {
   const { token } = await auth()
   const name = data.get('name') as string
+  const unitIdsJson = data.get('unitIdsJson') as string | null
+  let unitIds: string[] | undefined
+  if (unitIdsJson !== null) {
+    try {
+      unitIds = JSON.parse(unitIdsJson) as string[]
+    } catch {
+      unitIds = undefined
+    }
+  }
   try {
-    await updateSector(token, id, { name })
+    await updateSector(token, id, { name, unitIds })
     updateTag('sectors')
     revalidatePath('/settings')
     revalidatePath('/transactions')
+    revalidatePath('/stock-requests')
     return { success: true, message: null }
   } catch (err) {
     return { success: false, message: 'Erro ao atualizar setor.' }

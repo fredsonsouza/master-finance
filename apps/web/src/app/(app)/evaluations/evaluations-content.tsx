@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
+import type { Department } from '@/http/departments'
 import type {
   EvaluationItem,
   EvaluationMetrics,
@@ -70,6 +71,7 @@ interface Props {
   }
   sellers?: User[]
   units?: Unit[]
+  separatePodiumDepartments?: Department[]
 }
 
 const RATING_CONFIG = {
@@ -105,6 +107,7 @@ export function EvaluationsContent({
   currentUser,
   sellers = [],
   units = [],
+  separatePodiumDepartments = [],
 }: Props) {
   const isManagement = currentUser.canManageEvaluations
   const isSeller = !isManagement
@@ -193,13 +196,61 @@ export function EvaluationsContent({
     setIsFetchingData(false)
   }
 
-  // Handle unit change specifically for Podium
+  // Build podium selector options:
+  // If any RECEPTION department has `separatePodium` (e.g. Call Center),
+  // split podium options per Unit (e.g. "Matriz — Recepção" vs "Matriz — Call Center")
+  // without needing a fake physical Unit.
+  const podiumOptions = (() => {
+    if (separatePodiumDepartments.length === 0) {
+      return units.map((u) => ({
+        key: u.id,
+        unitId: u.id,
+        departmentId: null as string | null,
+        excludeSeparateDepts: false,
+        label: u.name,
+      }))
+    }
+    const opts: {
+      key: string
+      unitId: string
+      departmentId: string | null
+      excludeSeparateDepts: boolean
+      label: string
+    }[] = []
+    for (const u of units) {
+      opts.push({
+        key: `${u.id}::reception`,
+        unitId: u.id,
+        departmentId: null,
+        excludeSeparateDepts: true,
+        label: `${u.name} — Recepção`,
+      })
+      for (const d of separatePodiumDepartments) {
+        opts.push({
+          key: `${u.id}::${d.id}`,
+          unitId: u.id,
+          departmentId: d.id,
+          excludeSeparateDepts: false,
+          label: `${u.name} — ${d.name}`,
+        })
+      }
+    }
+    return opts
+  })()
+
+  // Handle unit/group change specifically for Podium
   async function handlePodiumUnitChange(
-    unitId: string,
+    optionKey: string,
     month = selectedPodiumMonth
   ) {
-    setSelectedPodiumUnitId(unitId)
-    if (!unitId) {
+    setSelectedPodiumUnitId(optionKey)
+    if (!optionKey) {
+      setPodium([])
+      return
+    }
+
+    const opt = podiumOptions.find((o) => o.key === optionKey)
+    if (!opt) {
       setPodium([])
       return
     }
@@ -212,7 +263,9 @@ export function EvaluationsContent({
       unitId: selectedHistoryUnitId || undefined,
       startDate: startDate || undefined,
       endDate: endDate || undefined,
-      podiumUnitId: unitId,
+      podiumUnitId: opt.unitId,
+      podiumDepartmentId: opt.departmentId || undefined,
+      podiumExcludeSeparateDepts: opt.excludeSeparateDepts || undefined,
       podiumMonth: month || undefined,
       includePodium: true,
     })
@@ -342,10 +395,12 @@ export function EvaluationsContent({
 
     setIsExportingPodiumPdf(true)
     try {
-      const activeUnit = units.find((u) => u.id === selectedPodiumUnitId)
+      const activeOpt = podiumOptions.find(
+        (o) => o.key === selectedPodiumUnitId
+      )
       await downloadPodiumPdf({
         podium,
-        unitName: activeUnit ? activeUnit.name : 'Unidade Selecionada',
+        unitName: activeOpt ? activeOpt.label : 'Unidade Selecionada',
         podiumMonth: selectedPodiumMonth,
       })
     } catch (err) {
@@ -420,7 +475,15 @@ export function EvaluationsContent({
       ? activeSeller.name
       : ''
 
-  const selectedUnitObj = units.find((u) => u.id === selectedPodiumUnitId)
+  const selectedUnitObj = podiumOptions.find(
+    (o) => o.key === selectedPodiumUnitId
+  )
+    ? {
+        name:
+          podiumOptions.find((o) => o.key === selectedPodiumUnitId)?.label ||
+          '',
+      }
+    : undefined
 
   // Filter sellers shown in dropdown based on selected unit if any
   const filteredSellers = selectedHistoryUnitId
@@ -467,10 +530,14 @@ export function EvaluationsContent({
                     onChange={(e) => handlePodiumUnitChange(e.target.value)}
                     className="h-9 w-full sm:w-50 rounded-md border border-outline bg-surface text-on-surface px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
                   >
-                    <option value="">Escolha uma unidade</option>
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
+                    <option value="">
+                      {separatePodiumDepartments.length > 0
+                        ? 'Escolha unidade / grupo'
+                        : 'Escolha uma unidade'}
+                    </option>
+                    {podiumOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
                       </option>
                     ))}
                   </select>

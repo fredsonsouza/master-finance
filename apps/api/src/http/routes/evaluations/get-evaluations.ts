@@ -21,7 +21,17 @@ export async function getEvaluations(app: FastifyInstance) {
           querystring: z.object({
             sellerId: z.string().uuid().optional(),
             unitId: z.string().uuid().optional(),
+            departmentId: z.string().uuid().optional(),
+            excludeSeparateDepts: z
+              .union([z.boolean(), z.enum(['true', 'false'])])
+              .optional()
+              .transform((val) => val === true || val === 'true'),
             podiumUnitId: z.string().uuid().optional(),
+            podiumDepartmentId: z.string().uuid().optional(),
+            podiumExcludeSeparateDepts: z
+              .union([z.boolean(), z.enum(['true', 'false'])])
+              .optional()
+              .transform((val) => val === true || val === 'true'),
             podiumMonth: z.string().optional(),
             startDate: z.string().optional(),
             endDate: z.string().optional(),
@@ -51,6 +61,12 @@ export async function getEvaluations(app: FastifyInstance) {
                     avatarUrl: z.string().nullable(),
                   }),
                   unit: z
+                    .object({
+                      id: z.string().uuid(),
+                      name: z.string(),
+                    })
+                    .nullable(),
+                  department: z
                     .object({
                       id: z.string().uuid(),
                       name: z.string(),
@@ -116,7 +132,11 @@ export async function getEvaluations(app: FastifyInstance) {
 
         const {
           unitId,
+          departmentId,
+          excludeSeparateDepts,
           podiumUnitId,
+          podiumDepartmentId,
+          podiumExcludeSeparateDepts,
           podiumMonth,
           startDate,
           endDate,
@@ -134,6 +154,16 @@ export async function getEvaluations(app: FastifyInstance) {
         const where: any = {
           sellerId: sellerId || undefined,
           unitId: unitId || undefined,
+          ...(departmentId
+            ? { departmentId }
+            : excludeSeparateDepts
+              ? {
+                  OR: [
+                    { departmentId: null },
+                    { department: { separatePodium: false } },
+                  ],
+                }
+              : {}),
         }
 
         if (startDate || endDate) {
@@ -184,6 +214,12 @@ export async function getEvaluations(app: FastifyInstance) {
                     name: true,
                   },
                 },
+                department: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
+                },
               },
             }),
             prisma.evaluation.groupBy({
@@ -194,7 +230,12 @@ export async function getEvaluations(app: FastifyInstance) {
               },
             }),
             includePodium
-              ? calculatePodium(targetPodiumUnitId, podiumMonth)
+              ? calculatePodium(
+                  targetPodiumUnitId,
+                  podiumMonth,
+                  podiumDepartmentId,
+                  Boolean(podiumExcludeSeparateDepts)
+                )
               : Promise.resolve([]),
           ])
 
@@ -240,7 +281,9 @@ export async function getEvaluations(app: FastifyInstance) {
 
 async function calculatePodium(
   targetPodiumUnitId?: string,
-  podiumMonth?: string
+  podiumMonth?: string,
+  podiumDepartmentId?: string,
+  excludeSeparateDepts = false
 ) {
   if (!targetPodiumUnitId) return []
 
@@ -263,6 +306,16 @@ async function calculatePodium(
     by: ['sellerId', 'rating'],
     where: {
       unitId: targetPodiumUnitId,
+      ...(podiumDepartmentId
+        ? { departmentId: podiumDepartmentId }
+        : excludeSeparateDepts
+          ? {
+              OR: [
+                { departmentId: null },
+                { department: { separatePodium: false } },
+              ],
+            }
+          : {}),
       ...(podiumCreatedAtFilter ? { createdAt: podiumCreatedAtFilter } : {}),
     },
     _count: {

@@ -22,6 +22,7 @@ import type {
   StockRequesterInternalUser,
   StockRequesterThirdParty,
 } from '@/http/stock-inventory'
+import { filterSectorsByUnit } from '@/lib/sector-unit-filter'
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -370,6 +371,10 @@ export function CreateStockMovementDialog({
   function handleUnitChange(nextUnitId: string) {
     setUnitId(nextUnitId)
     setPendingExpiredLine(null)
+    const validSectors = filterSectorsByUnit(sectors, nextUnitId)
+    if (sectorId && !validSectors.some((s) => s.id === sectorId)) {
+      setSectorId('')
+    }
     if (destinationUnitId === nextUnitId) {
       const other = units.find((u) => u.id !== nextUnitId)
       setDestinationUnitId(other?.id || '')
@@ -929,7 +934,7 @@ export function CreateStockMovementDialog({
                   className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
                 >
                   <option value="">Selecione o setor...</option>
-                  {sectors.map((s) => (
+                  {filterSectorsByUnit(sectors, unitId).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>

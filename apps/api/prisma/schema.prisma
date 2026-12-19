@@ -102,6 +102,7 @@ model Unit {
   incomingStockMovements StockMovement[]     @relation("StockMovementDestinationUnit")
   stockRequests          StockRequest[]
   fiscalCertificates     FiscalCertificate[]
+  unitSectors            UnitSector[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -119,6 +120,7 @@ model Sector {
   stockMovements StockMovement[]
   stockRequests  StockRequest[]
   employees      Employee[]
+  unitSectors    UnitSector[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -126,12 +128,29 @@ model Sector {
   @@map("sectors")
 }
 
-model Department {
-  id   String         @id @default(uuid())
-  name String         @unique
-  type DepartmentType @default(GENERAL)
+model UnitSector {
+  id       String @id @default(uuid())
+  unitId   String
+  unit     Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  sectorId String
+  sector   Sector @relation(fields: [sectorId], references: [id], onDelete: Cascade)
 
-  employees Employee[]
+  createdAt DateTime @default(now())
+
+  @@unique([unitId, sectorId])
+  @@index([unitId])
+  @@index([sectorId])
+  @@map("unit_sectors")
+}
+
+model Department {
+  id             String         @id @default(uuid())
+  name           String         @unique
+  type           DepartmentType @default(GENERAL)
+  separatePodium Boolean        @default(false)
+
+  employees   Employee[]
+  evaluations Evaluation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -601,6 +620,9 @@ model Evaluation {
   unitId String?
   unit   Unit?   @relation(fields: [unitId], references: [id], onDelete: SetNull)
 
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
   clientName    String?
   rating        EvaluationRating
   presetComment String?
@@ -611,6 +633,7 @@ model Evaluation {
   @@index([createdAt(sort: Desc)])
   @@index([unitId, createdAt(sort: Desc)], map: "evaluations_unitId_createdAt_desc_idx")
   @@index([sellerId, createdAt(sort: Desc)], map: "evaluations_sellerId_createdAt_desc_idx")
+  @@index([unitId, departmentId, createdAt(sort: Desc)])
   @@index([unitId, rating, createdAt])
   @@index([sellerId, createdAt])
   @@index([unitId, createdAt])

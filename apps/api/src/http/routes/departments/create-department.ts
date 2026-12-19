@@ -24,6 +24,7 @@ export async function createDepartment(app: FastifyInstance) {
             type: z
               .enum(['GENERAL', 'RECEPTION', 'COLLECTION'])
               .default('GENERAL'),
+            separatePodium: z.boolean().default(false),
           }),
           response: {
             201: z.object({
@@ -55,7 +56,8 @@ export async function createDepartment(app: FastifyInstance) {
           )
         }
 
-        const { name, type } = request.body
+        const { name, type, separatePodium } = request.body
+        const effectiveSeparatePodium = type === 'RECEPTION' && separatePodium
 
         const existing = await prisma.department.findFirst({
           where: {
@@ -73,6 +75,7 @@ export async function createDepartment(app: FastifyInstance) {
           data: {
             name,
             type,
+            separatePodium: effectiveSeparatePodium,
           },
         })
 
@@ -81,7 +84,7 @@ export async function createDepartment(app: FastifyInstance) {
           action: 'CREATE',
           resource: 'DEPARTMENT',
           resourceId: department.id,
-          details: `Criou o departamento ${name} (Tipo: ${type})`,
+          details: `Criou o departamento ${name} (Tipo: ${type}${effectiveSeparatePodium ? ', Pódio Separado' : ''})`,
         })
 
         return reply.status(201).send({ departmentId: department.id })

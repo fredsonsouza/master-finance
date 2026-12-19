@@ -2,6 +2,7 @@ import { api } from './api-client'
 
 interface UpdateSectorRequest {
   name?: string
+  unitIds?: string[]
 }
 
 export async function updateSector(

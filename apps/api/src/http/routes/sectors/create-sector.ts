@@ -21,6 +21,7 @@ export async function createSector(app: FastifyInstance) {
           security: [{ bearerAuth: [] }],
           body: z.object({
             name: z.string().min(1),
+            unitIds: z.array(z.string().uuid()).optional(),
           }),
           response: {
             201: z.object({
@@ -50,11 +51,19 @@ export async function createSector(app: FastifyInstance) {
           throw new UnauthorizedError('You are not allowed to create a sector.')
         }
 
-        const { name } = request.body
+        const { name, unitIds } = request.body
+        const uniqueUnitIds = Array.from(new Set(unitIds ?? []))
 
         const sector = await prisma.sector.create({
           data: {
             name,
+            ...(uniqueUnitIds.length > 0
+              ? {
+                  unitSectors: {
+                    create: uniqueUnitIds.map((uid) => ({ unitId: uid })),
+                  },
+                }
+              : {}),
           },
         })
 
@@ -63,7 +72,7 @@ export async function createSector(app: FastifyInstance) {
           action: 'CREATE',
           resource: 'SECTOR',
           resourceId: sector.id,
-          details: `Criou o setor ${name}`,
+          details: `Criou o setor ${name}${uniqueUnitIds.length > 0 ? ` vinculado a ${uniqueUnitIds.length} unidade(s)` : ' (todas as unidades)'}`,
         })
 
         return reply.status(201).send({ sectorId: sector.id })

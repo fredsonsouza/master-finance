@@ -1,4 +1,5 @@
 import { auth } from '@/auth/auth'
+import { type Department, getDepartments } from '@/http/departments'
 import { getEvaluations } from '@/http/get-evaluations'
 import { type Unit, getUnits } from '@/http/get-units'
 import { type User, getUsers } from '@/http/get-users'
@@ -30,6 +31,7 @@ export default async function EvaluationsPage() {
 
   let sellers: User[] = []
   let units: Unit[] = []
+  let departments: Department[] = []
 
   const [{ evaluations, pagination, metrics, podium }] = await Promise.all([
     getEvaluations(token, { page: 1, perPage: 10 }),
@@ -45,6 +47,11 @@ export default async function EvaluationsPage() {
           getUnits(token)
             .then((res) => {
               units = res.units || []
+            })
+            .catch(() => {}),
+          getDepartments(token)
+            .then((res) => {
+              departments = res.departments || []
             })
             .catch(() => {}),
         ])
@@ -80,6 +87,9 @@ export default async function EvaluationsPage() {
         }}
         sellers={sellers}
         units={units}
+        separatePodiumDepartments={departments.filter(
+          (d) => d.type === 'RECEPTION' && d.separatePodium
+        )}
       />
     </div>
   )

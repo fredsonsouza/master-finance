@@ -136,6 +136,7 @@ describe('Departments CRUD Unit Tests', () => {
           id: deptId,
           name: 'Recepção',
           type: 'RECEPTION',
+          separatePodium: false,
           employeesCount: 4,
           createdAt: now.toISOString(),
           updatedAt: now.toISOString(),

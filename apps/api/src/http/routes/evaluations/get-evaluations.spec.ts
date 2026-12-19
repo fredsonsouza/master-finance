@@ -76,6 +76,7 @@ describe('Get Evaluations Unit Test', () => {
           id: '223e4567-e89b-12d3-a456-426614174001',
           name: 'Unidade Centro',
         },
+        department: null,
       },
     ] as any)
 
@@ -214,6 +215,7 @@ describe('Get Evaluations Unit Test', () => {
           id: '223e4567-e89b-12d3-a456-426614174001',
           name: 'Unidade Centro',
         },
+        department: null,
       },
     ] as any)
 

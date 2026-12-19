@@ -159,6 +159,7 @@ export function SettingsContent({
   )
   const [deptName, setDeptName] = useState('')
   const [deptType, setDeptType] = useState<DepartmentType>('GENERAL')
+  const [deptSeparatePodium, setDeptSeparatePodium] = useState(false)
   const [isSavingDepartment, setIsSavingDepartment] = useState(false)
   const [deletingDepartment, setDeletingDepartment] =
     useState<Department | null>(null)
@@ -246,6 +247,7 @@ export function SettingsContent({
     setEditingDepartment(null)
     setDeptName('')
     setDeptType('GENERAL')
+    setDeptSeparatePodium(false)
     setIsDepartmentDialogOpen(true)
   }
 
@@ -253,6 +255,7 @@ export function SettingsContent({
     setEditingDepartment(dept)
     setDeptName(dept.name)
     setDeptType(dept.type)
+    setDeptSeparatePodium(Boolean(dept.separatePodium))
     setIsDepartmentDialogOpen(true)
   }
 
@@ -263,14 +266,17 @@ export function SettingsContent({
       return
     }
     setIsSavingDepartment(true)
+    const separatePodium = deptType === 'RECEPTION' && deptSeparatePodium
     const res = editingDepartment
       ? await updateDepartmentAction(editingDepartment.id, {
           name: deptName.trim(),
           type: deptType,
+          separatePodium,
         })
       : await createDepartmentAction({
           name: deptName.trim(),
           type: deptType,
+          separatePodium,
         })
 
     if (res.success) {
@@ -799,11 +805,19 @@ export function SettingsContent({
                             </div>
                           </td>
                           <td className="px-6 py-4">
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${DEPARTMENT_TYPE_BADGE_CLASSES[dept.type]}`}
-                            >
-                              {DEPARTMENT_TYPE_LABELS[dept.type].badge}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${DEPARTMENT_TYPE_BADGE_CLASSES[dept.type]}`}
+                              >
+                                {DEPARTMENT_TYPE_LABELS[dept.type].badge}
+                              </span>
+                              {dept.type === 'RECEPTION' &&
+                                dept.separatePodium && (
+                                  <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                    Pódio Separado
+                                  </span>
+                                )}
+                            </div>
                           </td>
                           <td className="text-on-surface-variant px-6 py-4 text-xs font-medium">
                             {dept.employeesCount} vinculado
@@ -947,7 +961,7 @@ export function SettingsContent({
                       onChange={(e) => setSearchSectors(e.target.value)}
                     />
                   </div>
-                  <CreateSectorDialog />
+                  <CreateSectorDialog units={units} />
                 </div>
               </CardHeader>
               <CardContent>
@@ -962,6 +976,9 @@ export function SettingsContent({
                         <tr>
                           <th className="px-6 py-3 font-semibold">
                             Nome do Setor
+                          </th>
+                          <th className="px-6 py-3 font-semibold">
+                            Unidades Vinculadas
                           </th>
                           <th className="px-6 py-3 font-semibold">
                             Data de Criação
@@ -979,6 +996,24 @@ export function SettingsContent({
                           >
                             <td className="text-on-surface px-6 py-4 font-medium">
                               {sector.name}
+                            </td>
+                            <td className="px-6 py-4">
+                              {sector.units && sector.units.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {sector.units.map((u) => (
+                                    <span
+                                      key={u.id}
+                                      className="inline-flex items-center rounded-full bg-primary/10 border border-primary/25 px-2 py-0.5 text-[11px] font-medium text-primary"
+                                    >
+                                      {u.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-surface-container border border-outline-variant/40 px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">
+                                  Todas as unidades
+                                </span>
+                              )}
                             </td>
                             <td className="text-on-surface-variant px-6 py-4">
                               {new Date(sector.createdAt).toLocaleDateString(
@@ -1155,6 +1190,27 @@ export function SettingsContent({
               </p>
             </div>
 
+            {deptType === 'RECEPTION' && (
+              <label className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deptSeparatePodium}
+                  onChange={(e) => setDeptSeparatePodium(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-primary cursor-pointer"
+                />
+                <span className="space-y-0.5">
+                  <strong className="block text-on-surface">
+                    Pódio de Avaliações Separado (Bonificação)
+                  </strong>
+                  <span className="block text-on-surface-variant leading-snug">
+                    Marque para setores como <em>Call Center</em> que ficam na
+                    Matriz mas precisam de ranking/pódio separado da Recepção
+                    (sem precisar criar uma unidade falsa).
+                  </span>
+                </span>
+              </label>
+            )}
+
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"
@@ -1245,6 +1301,7 @@ export function SettingsContent({
       {editingSector && (
         <UpdateSectorDialog
           sector={editingSector}
+          units={units}
           onClose={() => setEditingSector(null)}
         />
       )}

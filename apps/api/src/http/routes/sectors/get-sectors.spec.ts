@@ -46,7 +46,20 @@ describe('Get Sectors Unit Test', () => {
   test('should allow MANAGER to view sectors', async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
       id: '123e4567-e89b-12d3-a456-426614174000',
-      role: 'EMPLOYEE', permissions: ['scope:all_units', 'dashboard:view', 'reports:view', 'transactions:manage', 'items:manage', 'cash_closures:manage', 'collections:manage', 'evaluations:manage', 'employees:manage', 'hr_reports:manage', 'settings:structure'],
+      role: 'EMPLOYEE',
+      permissions: [
+        'scope:all_units',
+        'dashboard:view',
+        'reports:view',
+        'transactions:manage',
+        'items:manage',
+        'cash_closures:manage',
+        'collections:manage',
+        'evaluations:manage',
+        'employees:manage',
+        'hr_reports:manage',
+        'settings:structure',
+      ],
     } as any)
 
     const date = new Date('2026-05-23')
@@ -55,6 +68,14 @@ describe('Get Sectors Unit Test', () => {
       {
         id: '223e4567-e89b-12d3-a456-426614174001',
         name: 'Reception',
+        unitSectors: [
+          {
+            unit: {
+              id: '323e4567-e89b-12d3-a456-426614174002',
+              name: 'Matriz',
+            },
+          },
+        ],
         createdAt: date,
         updatedAt: date,
       },
@@ -71,6 +92,13 @@ describe('Get Sectors Unit Test', () => {
         {
           id: '223e4567-e89b-12d3-a456-426614174001',
           name: 'Reception',
+          unitIds: ['323e4567-e89b-12d3-a456-426614174002'],
+          units: [
+            {
+              id: '323e4567-e89b-12d3-a456-426614174002',
+              name: 'Matriz',
+            },
+          ],
           createdAt: date.toISOString(),
           updatedAt: date.toISOString(),
         },
@@ -95,6 +123,15 @@ describe('Get Sectors Unit Test', () => {
 
     expect(response.statusCode).toBe(200)
     expect(prisma.sector.findMany).toHaveBeenCalledWith({
+      where: undefined,
+      include: {
+        unitSectors: {
+          include: {
+            unit: { select: { id: true, name: true } },
+          },
+          orderBy: { unit: { name: 'asc' } },
+        },
+      },
       orderBy: {
         createdAt: 'desc',
       },

@@ -49,6 +49,7 @@ export async function createEvaluation(app: FastifyInstance) {
           employee: {
             select: {
               status: true,
+              departmentId: true,
               department: {
                 select: {
                   type: true,
@@ -77,6 +78,7 @@ export async function createEvaluation(app: FastifyInstance) {
         data: {
           sellerId,
           unitId: seller.unitId,
+          departmentId: seller.employee?.departmentId ?? null,
           clientName: clientName.trim(),
           rating,
           presetComment: presetComment || null,

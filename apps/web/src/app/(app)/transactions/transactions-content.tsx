@@ -16,6 +16,7 @@ import type {
   StockRequesterInternalUser,
   StockRequesterThirdParty,
 } from '@/http/stock-inventory'
+import { filterSectorsByUnit } from '@/lib/sector-unit-filter'
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -377,7 +378,7 @@ export function TransactionsContent({
                 className="h-9 rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
               >
                 <option value="">Todos os Setores</option>
-                {sectors.map((s) => (
+                {filterSectorsByUnit(sectors, unitId).map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>

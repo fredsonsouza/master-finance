@@ -1092,6 +1092,7 @@ export interface StockRequestCatalogResponse {
   sectors: {
     id: string
     name: string
+    unitIds?: string[]
   }[]
   units: {
     id: string

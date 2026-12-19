@@ -17,6 +17,10 @@ export interface EvaluationItem {
     id: string
     name: string
   } | null
+  department?: {
+    id: string
+    name: string
+  } | null
 }
 
 export interface EvaluationMetrics {
@@ -61,7 +65,11 @@ export async function getEvaluations(
   params?: {
     sellerId?: string | null
     unitId?: string | null
+    departmentId?: string | null
+    excludeSeparateDepts?: boolean
     podiumUnitId?: string | null
+    podiumDepartmentId?: string | null
+    podiumExcludeSeparateDepts?: boolean
     podiumMonth?: string | null
     startDate?: string | null
     endDate?: string | null
@@ -73,7 +81,17 @@ export async function getEvaluations(
   const searchParams: Record<string, string> = {}
   if (params?.sellerId) searchParams.sellerId = params.sellerId
   if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.departmentId) searchParams.departmentId = params.departmentId
+  if (params?.excludeSeparateDepts) {
+    searchParams.excludeSeparateDepts = 'true'
+  }
   if (params?.podiumUnitId) searchParams.podiumUnitId = params.podiumUnitId
+  if (params?.podiumDepartmentId) {
+    searchParams.podiumDepartmentId = params.podiumDepartmentId
+  }
+  if (params?.podiumExcludeSeparateDepts) {
+    searchParams.podiumExcludeSeparateDepts = 'true'
+  }
   if (params?.podiumMonth) searchParams.podiumMonth = params.podiumMonth
   if (params?.startDate) searchParams.startDate = params.startDate
   if (params?.endDate) searchParams.endDate = params.endDate

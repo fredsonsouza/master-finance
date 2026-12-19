@@ -12,6 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { StockRequestCatalogResponse } from '@/http/stock-inventory'
+import { filterSectorsByUnit } from '@/lib/sector-unit-filter'
 import {
   Building2,
   ClipboardPlus,
@@ -54,6 +55,11 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
 
   const [lines, setLines] = useState<RequestedLine[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const availableSectors = useMemo(
+    () => filterSectorsByUnit(catalog.sectors, unitId),
+    [catalog.sectors, unitId]
+  )
 
   const filteredItems = useMemo(() => {
     const q = itemSearch.trim().toLowerCase()
@@ -190,7 +196,20 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
                 </Label>
                 <select
                   value={unitId}
-                  onChange={(e) => setUnitId(e.target.value)}
+                  onChange={(e) => {
+                    const nextUnitId = e.target.value
+                    setUnitId(nextUnitId)
+                    const validForUnit = filterSectorsByUnit(
+                      catalog.sectors,
+                      nextUnitId
+                    )
+                    if (
+                      sectorId &&
+                      !validForUnit.some((s) => s.id === sectorId)
+                    ) {
+                      setSectorId('')
+                    }
+                  }}
                   disabled={catalog.units.length <= 1}
                   className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer disabled:opacity-60"
                 >
@@ -211,7 +230,7 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
                 className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
               >
                 <option value="">Selecione seu setor...</option>
-                {catalog.sectors.map((s) => (
+                {availableSectors.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
