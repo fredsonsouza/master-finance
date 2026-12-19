@@ -226,6 +226,9 @@ export function EvaluationsContent({
         label: `${u.name} — Recepção`,
       })
       for (const d of separatePodiumDepartments) {
+        const appliesToUnit =
+          !d.unitIds || d.unitIds.length === 0 || d.unitIds.includes(u.id)
+        if (!appliesToUnit) continue
         opts.push({
           key: `${u.id}::${d.id}`,
           unitId: u.id,

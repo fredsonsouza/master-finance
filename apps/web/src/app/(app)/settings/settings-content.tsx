@@ -160,6 +160,7 @@ export function SettingsContent({
   const [deptName, setDeptName] = useState('')
   const [deptType, setDeptType] = useState<DepartmentType>('GENERAL')
   const [deptSeparatePodium, setDeptSeparatePodium] = useState(false)
+  const [deptUnitIds, setDeptUnitIds] = useState<string[]>([])
   const [isSavingDepartment, setIsSavingDepartment] = useState(false)
   const [deletingDepartment, setDeletingDepartment] =
     useState<Department | null>(null)
@@ -248,6 +249,7 @@ export function SettingsContent({
     setDeptName('')
     setDeptType('GENERAL')
     setDeptSeparatePodium(false)
+    setDeptUnitIds([])
     setIsDepartmentDialogOpen(true)
   }
 
@@ -256,7 +258,16 @@ export function SettingsContent({
     setDeptName(dept.name)
     setDeptType(dept.type)
     setDeptSeparatePodium(Boolean(dept.separatePodium))
+    setDeptUnitIds(dept.unitIds ?? [])
     setIsDepartmentDialogOpen(true)
+  }
+
+  function toggleDeptUnit(unitId: string) {
+    setDeptUnitIds((prev) =>
+      prev.includes(unitId)
+        ? prev.filter((id) => id !== unitId)
+        : [...prev, unitId]
+    )
   }
 
   async function handleSaveDepartment(e: React.FormEvent) {
@@ -272,11 +283,13 @@ export function SettingsContent({
           name: deptName.trim(),
           type: deptType,
           separatePodium,
+          unitIds: deptUnitIds,
         })
       : await createDepartmentAction({
           name: deptName.trim(),
           type: deptType,
           separatePodium,
+          unitIds: deptUnitIds,
         })
 
     if (res.success) {
@@ -785,6 +798,9 @@ export function SettingsContent({
                           Vínculo Operacional
                         </th>
                         <th className="px-6 py-3 font-semibold">
+                          Unidades Vinculadas
+                        </th>
+                        <th className="px-6 py-3 font-semibold">
                           Colaboradores
                         </th>
                         <th className="px-6 py-3 text-right font-semibold">
@@ -818,6 +834,24 @@ export function SettingsContent({
                                   </span>
                                 )}
                             </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            {dept.units && dept.units.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {dept.units.map((u) => (
+                                  <span
+                                    key={u.id}
+                                    className="inline-flex items-center rounded-full bg-primary/10 border border-primary/25 px-2 py-0.5 text-[11px] font-medium text-primary"
+                                  >
+                                    {u.name}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full bg-surface-container border border-outline-variant/40 px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">
+                                Todas as unidades
+                              </span>
+                            )}
                           </td>
                           <td className="text-on-surface-variant px-6 py-4 text-xs font-medium">
                             {dept.employeesCount} vinculado
@@ -1209,6 +1243,59 @@ export function SettingsContent({
                   </span>
                 </span>
               </label>
+            )}
+
+            {units.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold">
+                    Unidades Vinculadas
+                  </Label>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setDeptUnitIds(units.map((u) => u.id))}
+                      className="text-primary hover:underline cursor-pointer"
+                    >
+                      Marcar todas
+                    </button>
+                    <span className="text-on-surface-variant/50">•</span>
+                    <button
+                      type="button"
+                      onClick={() => setDeptUnitIds([])}
+                      className="text-on-surface-variant hover:text-on-surface hover:underline cursor-pointer"
+                    >
+                      Todas (global)
+                    </button>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-surface-container bg-surface-container-low/60 p-2.5 space-y-1.5 max-h-44 overflow-y-auto">
+                  {units.map((unit) => {
+                    const checked = deptUnitIds.includes(unit.id)
+                    return (
+                      <label
+                        key={unit.id}
+                        className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-xs hover:bg-surface-container cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDeptUnit(unit.id)}
+                          className="h-4 w-4 accent-primary cursor-pointer"
+                        />
+                        <span className="font-medium text-on-surface">
+                          {unit.name}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <p className="text-[11px] text-on-surface-variant">
+                  {deptUnitIds.length === 0
+                    ? 'Nenhuma unidade específica marcada: o departamento (e seu pódio separado, se ativo) aparecerá em todas as unidades.'
+                    : `Restrito à(s) ${deptUnitIds.length} unidade(s) selecionada(s).`}
+                </p>
+              </div>
             )}
 
             <div className="flex justify-end gap-2 pt-2">

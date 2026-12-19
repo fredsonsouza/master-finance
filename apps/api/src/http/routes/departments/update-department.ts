@@ -26,6 +26,7 @@ export async function updateDepartment(app: FastifyInstance) {
             name: z.string().trim().min(2).optional(),
             type: z.enum(['GENERAL', 'RECEPTION', 'COLLECTION']).optional(),
             separatePodium: z.boolean().optional(),
+            unitIds: z.array(z.string().uuid()).optional(),
           }),
           response: {
             204: z.null(),
@@ -56,7 +57,7 @@ export async function updateDepartment(app: FastifyInstance) {
         }
 
         const { departmentId } = request.params
-        const { name, type, separatePodium } = request.body
+        const { name, type, separatePodium, unitIds } = request.body
 
         const existing = await prisma.department.findUnique({
           where: { id: departmentId },
@@ -89,13 +90,33 @@ export async function updateDepartment(app: FastifyInstance) {
               ? separatePodium
               : existing.separatePodium
 
-        const updated = await prisma.department.update({
-          where: { id: departmentId },
-          data: {
-            ...(name !== undefined ? { name } : {}),
-            ...(type !== undefined ? { type } : {}),
-            separatePodium: nextSeparatePodium,
-          },
+        const updated = await prisma.$transaction(async (tx) => {
+          const dept = await tx.department.update({
+            where: { id: departmentId },
+            data: {
+              ...(name !== undefined ? { name } : {}),
+              ...(type !== undefined ? { type } : {}),
+              separatePodium: nextSeparatePodium,
+            },
+          })
+
+          if (unitIds !== undefined) {
+            const uniqueUnitIds = Array.from(new Set(unitIds))
+            await tx.unitDepartment.deleteMany({
+              where: { departmentId },
+            })
+            if (uniqueUnitIds.length > 0) {
+              await tx.unitDepartment.createMany({
+                data: uniqueUnitIds.map((uid) => ({
+                  departmentId,
+                  unitId: uid,
+                })),
+                skipDuplicates: true,
+              })
+            }
+          }
+
+          return dept
         })
 
         await logAction({
@@ -103,7 +124,13 @@ export async function updateDepartment(app: FastifyInstance) {
           action: 'UPDATE',
           resource: 'DEPARTMENT',
           resourceId: departmentId,
-          details: `Atualizou o departamento ${existing.name} -> ${updated.name} (Tipo: ${updated.type}${updated.separatePodium ? ', Pódio Separado' : ''})`,
+          details: `Atualizou o departamento ${existing.name} -> ${updated.name} (Tipo: ${updated.type}${updated.separatePodium ? ', Pódio Separado' : ''}${
+            unitIds !== undefined
+              ? unitIds.length > 0
+                ? `, ${new Set(unitIds).size} unidade(s) vinculada(s)`
+                : ', todas as unidades'
+              : ''
+          })`,
         })
 
         return reply.status(204).send(null)

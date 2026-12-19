@@ -89,6 +89,7 @@ export async function createDepartmentAction(data: {
   name: string
   type: DepartmentType
   separatePodium?: boolean
+  unitIds?: string[]
 }) {
   const { token } = await auth()
   try {
@@ -112,7 +113,12 @@ export async function createDepartmentAction(data: {
 
 export async function updateDepartmentAction(
   id: string,
-  data: { name?: string; type?: DepartmentType; separatePodium?: boolean }
+  data: {
+    name?: string
+    type?: DepartmentType
+    separatePodium?: boolean
+    unitIds?: string[]
+  }
 ) {
   const { token } = await auth()
   try {

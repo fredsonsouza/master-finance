@@ -360,6 +360,27 @@ export async function updateEmployee(app: FastifyInstance) {
           data: dataToUpdate,
         })
 
+        // Keep linked User.unitId synchronized when Employee.unitId changes
+        // (or when an existing user is newly linked to this employee).
+        const unitChanged =
+          body.unitId !== undefined && body.unitId !== existingEmployee.unitId
+        const linkedExistingUser =
+          !createdAccountUsername &&
+          body.userId !== undefined &&
+          body.userId !== existingEmployee.userId &&
+          Boolean(updated.userId)
+
+        if (
+          updated.userId &&
+          !createdAccountUsername &&
+          (unitChanged || (linkedExistingUser && updated.unitId !== null))
+        ) {
+          await prisma.user.update({
+            where: { id: updated.userId },
+            data: { unitId: updated.unitId ?? null },
+          })
+        }
+
         await logAction({
           userId: currentUserId,
           action: 'UPDATE',

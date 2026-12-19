@@ -25,6 +25,13 @@ export async function getDepartments(app: FastifyInstance) {
                   name: z.string(),
                   type: z.enum(['GENERAL', 'RECEPTION', 'COLLECTION']),
                   separatePodium: z.boolean(),
+                  unitIds: z.array(z.uuid()),
+                  units: z.array(
+                    z.object({
+                      id: z.uuid(),
+                      name: z.string(),
+                    })
+                  ),
                   employeesCount: z.number(),
                   createdAt: z.date(),
                   updatedAt: z.date(),
@@ -59,6 +66,21 @@ export async function getDepartments(app: FastifyInstance) {
 
         const rawDepartments = await prisma.department.findMany({
           include: {
+            unitDepartments: {
+              include: {
+                unit: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
+                },
+              },
+              orderBy: {
+                unit: {
+                  name: 'asc',
+                },
+              },
+            },
             _count: {
               select: { employees: true },
             },
@@ -66,15 +88,20 @@ export async function getDepartments(app: FastifyInstance) {
           orderBy: { name: 'asc' },
         })
 
-        const departments = rawDepartments.map((d) => ({
-          id: d.id,
-          name: d.name,
-          type: d.type,
-          separatePodium: Boolean((d as any).separatePodium),
-          employeesCount: d._count.employees,
-          createdAt: d.createdAt,
-          updatedAt: d.updatedAt,
-        }))
+        const departments = rawDepartments.map((d) => {
+          const linkedUnits = (d.unitDepartments ?? []).map((ud) => ud.unit)
+          return {
+            id: d.id,
+            name: d.name,
+            type: d.type,
+            separatePodium: Boolean((d as any).separatePodium),
+            unitIds: linkedUnits.map((u) => u.id),
+            units: linkedUnits,
+            employeesCount: d._count.employees,
+            createdAt: d.createdAt,
+            updatedAt: d.updatedAt,
+          }
+        })
 
         return reply.status(200).send({ departments })
       }

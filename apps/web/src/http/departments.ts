@@ -6,6 +6,8 @@ export interface Department {
   name: string
   type: DepartmentType
   separatePodium: boolean
+  unitIds: string[]
+  units: { id: string; name: string }[]
   employeesCount: number
   createdAt: string
   updatedAt: string
@@ -22,7 +24,12 @@ export async function getDepartments(token: string) {
 
 export async function createDepartmentApi(
   token: string,
-  data: { name: string; type: DepartmentType; separatePodium?: boolean }
+  data: {
+    name: string
+    type: DepartmentType
+    separatePodium?: boolean
+    unitIds?: string[]
+  }
 ) {
   return api
     .post('departments', {
@@ -35,7 +42,12 @@ export async function createDepartmentApi(
 export async function updateDepartmentApi(
   token: string,
   departmentId: string,
-  data: { name?: string; type?: DepartmentType; separatePodium?: boolean }
+  data: {
+    name?: string
+    type?: DepartmentType
+    separatePodium?: boolean
+    unitIds?: string[]
+  }
 ) {
   await api.put(`departments/${departmentId}`, {
     headers: { Authorization: `Bearer ${token}` },

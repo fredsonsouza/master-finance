@@ -25,6 +25,7 @@ vi.mock('@/lib/prisma', () => ({
     user: {
       findUnique: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
     },
     employee: {
       findUnique: vi.fn(),
@@ -692,5 +693,54 @@ describe('Employees & HR Document Requests Unit Tests', () => {
 
     expect(res.statusCode).toBe(401)
     expect(prisma.user.create).not.toHaveBeenCalled()
+  })
+
+  test('should sync linked user unitId when employee unitId is changed', async () => {
+    const linkedUserId = '523e4567-e89b-12d3-a456-426614174005'
+    const oldUnitId = '623e4567-e89b-12d3-a456-426614174006'
+    const newUnitId = '723e4567-e89b-12d3-a456-426614174007'
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: hrUserId,
+      role: 'ADMIN',
+      permissions: [],
+      unitId: null,
+    } as any)
+
+    vi.mocked(prisma.employee.findUnique).mockResolvedValueOnce({
+      id: employeeId,
+      registrationNumber: 'MASTER-CC0001',
+      fullName: 'Ana Call Center',
+      cpf: '12345678901',
+      userId: linkedUserId,
+      unitId: oldUnitId,
+    } as any)
+
+    vi.mocked(prisma.employee.update).mockResolvedValueOnce({
+      id: employeeId,
+      registrationNumber: 'MASTER-CC0001',
+      fullName: 'Ana Call Center',
+      userId: linkedUserId,
+      unitId: newUnitId,
+    } as any)
+
+    vi.mocked(prisma.user.update).mockResolvedValueOnce({
+      id: linkedUserId,
+      unitId: newUnitId,
+    } as any)
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/employees/${employeeId}`,
+      payload: {
+        unitId: newUnitId,
+      },
+    })
+
+    expect(res.statusCode).toBe(204)
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: linkedUserId },
+      data: { unitId: newUnitId },
+    })
   })
 })

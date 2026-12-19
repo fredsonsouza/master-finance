@@ -12,24 +12,32 @@ import { deleteDepartment } from './delete-department'
 import { getDepartments } from './get-departments'
 import { updateDepartment } from './update-department'
 
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const unitDepartment = {
+    deleteMany: vi.fn(),
+    createMany: vi.fn(),
+  }
+  const department = {
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  }
+  const prismaMock = {
     user: {
       findUnique: vi.fn(),
     },
-    department: {
-      findFirst: vi.fn(),
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    },
+    department,
+    unitDepartment,
     auditLog: {
       create: vi.fn(),
     },
-  },
-}))
+    $transaction: vi.fn(async (cb: any) => cb({ department, unitDepartment })),
+  }
+  return { prisma: prismaMock }
+})
 
 describe('Departments CRUD Unit Tests', () => {
   let app: ReturnType<typeof fastify>
@@ -118,6 +126,8 @@ describe('Departments CRUD Unit Tests', () => {
         id: deptId,
         name: 'Recepção',
         type: 'RECEPTION',
+        separatePodium: false,
+        unitDepartments: [],
         createdAt: now,
         updatedAt: now,
         _count: { employees: 4 },
@@ -137,6 +147,8 @@ describe('Departments CRUD Unit Tests', () => {
           name: 'Recepção',
           type: 'RECEPTION',
           separatePodium: false,
+          unitIds: [],
+          units: [],
           employeesCount: 4,
           createdAt: now.toISOString(),
           updatedAt: now.toISOString(),
@@ -191,5 +203,79 @@ describe('Departments CRUD Unit Tests', () => {
     })
 
     expect(deleteRes.statusCode).toBe(204)
+  })
+
+  test('should persist unitIds when creating and updating a department', async () => {
+    const unitId = 'a0000001-0000-4000-8000-000000000001'
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.department.findFirst).mockResolvedValueOnce(null)
+    vi.mocked(prisma.department.create).mockResolvedValueOnce({
+      id: deptId,
+      name: 'CALL CENTER',
+      type: 'RECEPTION',
+      separatePodium: true,
+    } as any)
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/departments',
+      payload: {
+        name: 'CALL CENTER',
+        type: 'RECEPTION',
+        separatePodium: true,
+        unitIds: [unitId, unitId],
+      },
+    })
+
+    expect(createRes.statusCode).toBe(201)
+    expect(prisma.department.create).toHaveBeenCalledWith({
+      data: {
+        name: 'CALL CENTER',
+        type: 'RECEPTION',
+        separatePodium: true,
+        unitDepartments: {
+          create: [{ unitId }],
+        },
+      },
+    })
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.department.findUnique).mockResolvedValueOnce({
+      id: deptId,
+      name: 'CALL CENTER',
+      type: 'RECEPTION',
+      separatePodium: true,
+    } as any)
+    vi.mocked(prisma.department.update).mockResolvedValueOnce({
+      id: deptId,
+      name: 'CALL CENTER',
+      type: 'RECEPTION',
+      separatePodium: true,
+    } as any)
+
+    const updateRes = await app.inject({
+      method: 'PUT',
+      url: `/departments/${deptId}`,
+      payload: {
+        unitIds: [unitId],
+      },
+    })
+
+    expect(updateRes.statusCode).toBe(204)
+    expect(prisma.unitDepartment.deleteMany).toHaveBeenCalledWith({
+      where: { departmentId: deptId },
+    })
+    expect(prisma.unitDepartment.createMany).toHaveBeenCalledWith({
+      data: [{ departmentId: deptId, unitId }],
+      skipDuplicates: true,
+    })
   })
 })

@@ -103,6 +103,7 @@ model Unit {
   stockRequests          StockRequest[]
   fiscalCertificates     FiscalCertificate[]
   unitSectors            UnitSector[]
+  unitDepartments        UnitDepartment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -149,13 +150,29 @@ model Department {
   type           DepartmentType @default(GENERAL)
   separatePodium Boolean        @default(false)
 
-  employees   Employee[]
-  evaluations Evaluation[]
+  employees       Employee[]
+  evaluations     Evaluation[]
+  unitDepartments UnitDepartment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("departments")
+}
+
+model UnitDepartment {
+  id           String     @id @default(uuid())
+  unitId       String
+  unit         Unit       @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([unitId, departmentId])
+  @@index([unitId])
+  @@index([departmentId])
+  @@map("unit_departments")
 }
 
 model Category {
