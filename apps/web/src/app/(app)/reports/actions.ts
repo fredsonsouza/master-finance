@@ -3,6 +3,7 @@
 import { auth } from '@/auth/auth'
 import {
   getPartnerStatementReport,
+  getPurchaseSuggestionsReport,
   getStockUsageReport,
 } from '@/http/stock-inventory'
 
@@ -29,6 +30,31 @@ export async function fetchStockUsageReportAction(params?: {
       success: false,
       data: null,
       message: 'Erro ao gerar relatório de uso do estoque.',
+    }
+  }
+}
+
+export async function fetchPurchaseSuggestionsAction(params?: {
+  startDate?: string | null
+  endDate?: string | null
+  periodDays?: number
+  unitId?: string | null
+  categoryId?: string | null
+  search?: string | null
+  includeInactive?: boolean
+  onlySuggested?: boolean
+}) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getPurchaseSuggestionsReport(token, params)
+    return { success: true, data, message: null }
+  } catch {
+    return {
+      success: false,
+      data: null,
+      message: 'Erro ao gerar sugestões de compra.',
     }
   }
 }

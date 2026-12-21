@@ -24,6 +24,7 @@ import {
   Building2,
   Check,
   Edit3,
+  History,
   Layers,
   Loader2,
   Package,
@@ -39,12 +40,15 @@ import {
   fetchItemBatchesAction,
   updateItemVariantAction,
 } from './actions'
+import { ItemHistoryPanel } from './item-history-panel'
 
 interface Props {
   item: Item
   units: Unit[]
   canManage: boolean
   onChanged?: () => void
+  initialTab?: 'variants' | 'lots' | 'history'
+  triggerVariant?: 'default' | 'history-icon'
 }
 
 function formatBRL(val: number) {
@@ -102,9 +106,13 @@ export function ItemVariantsLotsDialog({
   units,
   canManage,
   onChanged,
+  initialTab = 'variants',
+  triggerVariant = 'default',
 }: Props) {
   const [open, setOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'variants' | 'lots'>('variants')
+  const [activeTab, setActiveTab] = useState<'variants' | 'lots' | 'history'>(
+    initialTab
+  )
   const [selectedUnitId, setSelectedUnitId] = useState('')
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -233,15 +241,27 @@ export function ItemVariantsLotsDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 gap-1.5 text-xs cursor-pointer border-primary/30 text-primary hover:bg-primary/10"
-          title="Gerenciar Marcas/Sub-itens e consultar Lotes FEFO"
-        >
-          <Layers className="h-3.5 w-3.5" />
-          Marcas / Lotes ({variantsCount})
-        </Button>
+        {triggerVariant === 'history-icon' ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 cursor-pointer text-on-surface-variant hover:text-primary"
+            title="Ver histórico completo de transações e ajustes"
+          >
+            <History className="h-4 w-4" />
+            <span className="sr-only">Histórico</span>
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 text-xs cursor-pointer border-primary/30 text-primary hover:bg-primary/10"
+            title="Gerenciar Marcas/Sub-itens e consultar Lotes FEFO"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Marcas / Lotes ({variantsCount})
+          </Button>
+        )}
       </DialogTrigger>
 
       <DialogContent className="max-w-4xl max-h-[90vh] !flex flex-col gap-0 !p-0 overflow-hidden">
@@ -292,6 +312,17 @@ export function ItemVariantsLotsDialog({
             >
               Lotes Ativos — FEFO ({allBatches.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('history')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'history'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Transações
+            </button>
           </div>
         </DialogHeader>
 
@@ -330,7 +361,14 @@ export function ItemVariantsLotsDialog({
             )}
           </div>
 
-          {loading ? (
+          {activeTab === 'history' ? (
+            <ItemHistoryPanel
+              itemId={item.id}
+              itemName={item.name}
+              unitOfMeasure={item.unitOfMeasure || 'UN'}
+              unitId={selectedUnitId}
+            />
+          ) : loading ? (
             <div className="flex items-center justify-center py-12 text-on-surface-variant gap-2 text-sm">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
               Carregando marcas e lotes...

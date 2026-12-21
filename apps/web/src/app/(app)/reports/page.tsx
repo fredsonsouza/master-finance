@@ -11,9 +11,11 @@ import { type Unit, getUnits } from '@/http/get-units'
 import {
   type PartnerStatementReportResponse,
   type PartnerSummary,
+  type PurchaseSuggestionsResponse,
   type StockUsageReportResponse,
   getPartnerStatementReport,
   getPartners,
+  getPurchaseSuggestionsReport,
   getStockUsageReport,
 } from '@/http/stock-inventory'
 import {
@@ -113,6 +115,22 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     lines: [],
   }
 
+  let purchaseSuggestionsData: PurchaseSuggestionsResponse = {
+    period: {
+      startDate: new Date().toISOString(),
+      endDate: new Date().toISOString(),
+      days: 30,
+    },
+    summary: {
+      totalItems: 0,
+      suggestedItemsCount: 0,
+      totalSuggestedQuantity: 0,
+      estimatedTotalCost: 0,
+      totalDiscardedInPeriod: 0,
+    },
+    items: [],
+  }
+
   let sectors: Sector[] = []
   let categories: Category[] = []
   let items: Item[] = []
@@ -124,6 +142,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       colRes,
       usageRes,
       partnerStmtRes,
+      purchaseSugRes,
       secRes,
       catRes,
       itemsRes,
@@ -150,6 +169,13 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           )
         : Promise.resolve(partnerStatementData),
       hasStockReportsAccess
+        ? getPurchaseSuggestionsReport(token, {
+            unitId: activeUnitId,
+            periodDays: 30,
+            onlySuggested: true,
+          }).catch(() => purchaseSuggestionsData)
+        : Promise.resolve(purchaseSuggestionsData),
+      hasStockReportsAccess
         ? getSectors(token).catch(() => ({ sectors: [] }))
         : Promise.resolve({ sectors: [] }),
       hasStockReportsAccess
@@ -167,6 +193,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     collectionsData = colRes
     stockUsageData = usageRes
     partnerStatementData = partnerStmtRes
+    purchaseSuggestionsData = purchaseSugRes
     sectors = secRes.sectors
     categories = catRes.categories
     items = itemsRes
@@ -181,6 +208,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       collectionsData={collectionsData}
       stockUsageData={stockUsageData}
       partnerStatementData={partnerStatementData}
+      purchaseSuggestionsData={purchaseSuggestionsData}
       units={units}
       sectors={sectors}
       categories={categories}

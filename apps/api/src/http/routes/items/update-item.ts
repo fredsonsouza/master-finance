@@ -167,6 +167,55 @@ export async function updateItem(app: FastifyInstance) {
               : ' (inativado)'
             : ''
 
+        if (typeof (prisma as any).itemHistoryEvent?.create === 'function') {
+          const historyCreates: Promise<unknown>[] = []
+          if (value !== undefined && value !== targetItem.value) {
+            historyCreates.push(
+              prisma.itemHistoryEvent.create({
+                data: {
+                  itemId: targetItemId,
+                  userId,
+                  eventType: 'COST_ADJUSTMENT',
+                  previousValue: targetItem.value,
+                  newValue: value,
+                  notes: `Ajuste manual de custo de referência (R$ ${targetItem.value.toFixed(2)} → R$ ${value.toFixed(2)})`,
+                },
+              })
+            )
+          }
+          if (quantity !== undefined && quantity !== targetItem.quantity) {
+            historyCreates.push(
+              prisma.itemHistoryEvent.create({
+                data: {
+                  itemId: targetItemId,
+                  userId,
+                  eventType: 'STOCK_ADJUSTMENT',
+                  previousQty: targetItem.quantity,
+                  newQty: quantity,
+                  notes: `Ajuste manual de estoque consolidado (${targetItem.quantity} → ${quantity})`,
+                },
+              })
+            )
+          }
+          if (active !== undefined && active !== targetItem.active) {
+            historyCreates.push(
+              prisma.itemHistoryEvent.create({
+                data: {
+                  itemId: targetItemId,
+                  userId,
+                  eventType: 'STATUS_CHANGE',
+                  notes: active
+                    ? 'Item reativado no catálogo'
+                    : 'Item inativado no catálogo',
+                },
+              })
+            )
+          }
+          if (historyCreates.length > 0) {
+            await Promise.all(historyCreates).catch(() => {})
+          }
+        }
+
         await logAction({
           userId,
           action: 'UPDATE',

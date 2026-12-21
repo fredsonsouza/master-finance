@@ -12,6 +12,7 @@ import {
   deletePartner,
   deleteSupplier,
   getItemBatches,
+  getItemHistory,
   getPartners,
   getSupplierItems,
   getSuppliers,
@@ -221,6 +222,38 @@ export async function toggleItemActiveAction(id: string, active: boolean) {
       'Erro ao alterar status do item.'
     )
     return { success: false, message: errorMessage }
+  }
+}
+
+export async function fetchItemHistoryAction(
+  itemId: string,
+  params?: {
+    unitId?: string | null
+    startDate?: string | null
+    endDate?: string | null
+    includeAdjustments?: boolean
+    nature?:
+      | 'ALL'
+      | 'ENTRY'
+      | 'EXIT_INTERNAL'
+      | 'EXIT_SALE'
+      | 'TRANSFER'
+      | 'DISCARD'
+      | 'ADJUSTMENT'
+  }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getItemHistory(token, itemId, params)
+    return { success: true, data, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao carregar histórico do item.'
+    )
+    return { success: false, data: null, message: errorMessage }
   }
 }
 

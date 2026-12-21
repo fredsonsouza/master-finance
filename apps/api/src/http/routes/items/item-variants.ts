@@ -577,4 +577,323 @@ export async function itemVariantsRoutes(app: FastifyInstance) {
         return reply.status(204).send(null)
       }
     )
+
+  // Parent Item Transaction & Adjustment History (Kardex / Ficha do Item)
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .get(
+      '/items/:itemId/history',
+      {
+        schema: {
+          tags: ['items'],
+          summary:
+            'List full transaction and manual adjustment history for a parent item',
+          security: [{ bearerAuth: [] }],
+          params: z.object({
+            itemId: z.string().uuid(),
+          }),
+          querystring: z.object({
+            unitId: z.string().uuid().optional(),
+            startDate: z.string().optional(),
+            endDate: z.string().optional(),
+            includeAdjustments: z.enum(['true', 'false']).default('true'),
+            nature: z
+              .enum([
+                'ALL',
+                'ENTRY',
+                'EXIT_INTERNAL',
+                'EXIT_SALE',
+                'TRANSFER',
+                'DISCARD',
+                'ADJUSTMENT',
+              ])
+              .default('ALL'),
+          }),
+          response: {
+            200: z.object({
+              summary: z.object({
+                totalEntriesQty: z.number().int(),
+                totalExitsQty: z.number().int(),
+                totalDiscardQty: z.number().int(),
+                totalValue: z.number(),
+                eventsCount: z.number().int(),
+              }),
+              events: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  source: z.enum(['TRANSACTION', 'ADJUSTMENT']),
+                  movementId: z.string().uuid().nullable(),
+                  code: z.string().nullable(),
+                  date: z.date(),
+                  nature: z.string(),
+                  discardReason: z.string().nullable(),
+                  brandName: z.string().nullable(),
+                  batchNumber: z.string().nullable(),
+                  unitName: z.string().nullable(),
+                  sectorOrCounterparty: z.string().nullable(),
+                  quantity: z.number().int().nullable(),
+                  unitCost: z.number().nullable(),
+                  unitValue: z.number().nullable(),
+                  totalValue: z.number().nullable(),
+                  operatorName: z.string().nullable(),
+                  notes: z.string().nullable(),
+                })
+              ),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const currentUserId = await request.getCurrentUserId()
+        const requestingUser = await prisma.user.findUnique({
+          where: { id: currentUserId },
+        })
+        if (!requestingUser) throw new UnauthorizedError()
+
+        const ability = defineAbilityFor({
+          id: requestingUser.id,
+          role: requestingUser.role,
+          unitId: requestingUser.unitId,
+          permissions: requestingUser.permissions as Permission[],
+        })
+        if (ability.cannot('get', 'Item')) {
+          throw new UnauthorizedError(
+            'Você não tem permissão para consultar o histórico deste item.'
+          )
+        }
+
+        const { itemId } = request.params
+        let { unitId } = request.query
+        const { startDate, endDate, includeAdjustments, nature } = request.query
+
+        if (
+          !hasPermission(
+            {
+              role: requestingUser.role,
+              permissions: requestingUser.permissions as Permission[],
+            },
+            'scope:all_units'
+          )
+        ) {
+          unitId = requestingUser.unitId ?? undefined
+        }
+
+        const item = await prisma.item.findUnique({
+          where: { id: itemId },
+          select: { id: true },
+        })
+        if (!item) {
+          throw new ResourceNotFoundError('Item não encontrado.')
+        }
+
+        const dateRange: { gte?: Date; lte?: Date } = {}
+        if (startDate) {
+          const s = new Date(startDate)
+          if (!Number.isNaN(s.getTime())) {
+            s.setUTCHours(0, 0, 0, 0)
+            dateRange.gte = s
+          }
+        }
+        if (endDate) {
+          const e = new Date(endDate)
+          if (!Number.isNaN(e.getTime())) {
+            e.setUTCHours(23, 59, 59, 999)
+            dateRange.lte = e
+          }
+        }
+        const hasDateRange = Object.keys(dateRange).length > 0
+
+        const wantTransactions = nature !== 'ADJUSTMENT'
+        const wantAdjustments =
+          includeAdjustments === 'true' &&
+          (nature === 'ALL' || nature === 'ADJUSTMENT')
+
+        const [txRows, adjRows] = await Promise.all([
+          wantTransactions
+            ? prisma.transaction.findMany({
+                where: {
+                  itemId,
+                  ...(unitId ? { unitId } : {}),
+                  ...(hasDateRange ? { date: dateRange } : {}),
+                  ...(nature === 'ENTRY'
+                    ? { type: 'ENTRY' }
+                    : nature === 'EXIT_INTERNAL' ||
+                        nature === 'EXIT_SALE' ||
+                        nature === 'TRANSFER' ||
+                        nature === 'DISCARD'
+                      ? { movement: { operationKind: nature } }
+                      : {}),
+                },
+                include: {
+                  unit: { select: { name: true } },
+                  sector: { select: { name: true } },
+                  user: { select: { name: true } },
+                  variant: { select: { brandName: true } },
+                  stockBatch: {
+                    select: { batchNumber: true, unitCost: true },
+                  },
+                  movement: {
+                    select: {
+                      id: true,
+                      code: true,
+                      operationKind: true,
+                      discardReason: true,
+                      notes: true,
+                      requesterName: true,
+                      partner: { select: { name: true } },
+                      supplier: {
+                        select: { tradeName: true, legalName: true },
+                      },
+                      destinationUnit: { select: { name: true } },
+                      operatorUser: { select: { name: true } },
+                      requesterUser: { select: { name: true } },
+                      requesterThirdParty: { select: { name: true } },
+                    },
+                  },
+                },
+                orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+                take: 1000,
+              })
+            : Promise.resolve([]),
+          wantAdjustments
+            ? prisma.itemHistoryEvent.findMany({
+                where: {
+                  itemId,
+                  ...(hasDateRange ? { createdAt: dateRange } : {}),
+                },
+                include: {
+                  user: { select: { name: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 500,
+              })
+            : Promise.resolve([]),
+        ])
+
+        let totalEntriesQty = 0
+        let totalExitsQty = 0
+        let totalDiscardQty = 0
+        let totalValue = 0
+
+        const events: {
+          id: string
+          source: 'TRANSACTION' | 'ADJUSTMENT'
+          movementId: string | null
+          code: string | null
+          date: Date
+          nature: string
+          discardReason: string | null
+          brandName: string | null
+          batchNumber: string | null
+          unitName: string | null
+          sectorOrCounterparty: string | null
+          quantity: number | null
+          unitCost: number | null
+          unitValue: number | null
+          totalValue: number | null
+          operatorName: string | null
+          notes: string | null
+        }[] = []
+
+        for (const tx of txRows) {
+          const opKind =
+            tx.movement?.operationKind ??
+            (tx.type === 'ENTRY' ? 'ENTRY_MANUAL' : 'EXIT_INTERNAL')
+          const unitCostVal =
+            tx.unitCost ?? tx.stockBatch?.unitCost ?? tx.value ?? 0
+          const lineTotal = Number((tx.value * tx.quantity).toFixed(2))
+
+          if (tx.type === 'ENTRY') {
+            totalEntriesQty += tx.quantity
+          } else if (opKind === 'DISCARD') {
+            totalDiscardQty += tx.quantity
+          } else {
+            totalExitsQty += tx.quantity
+          }
+          totalValue += lineTotal
+
+          let counterparty = tx.sector?.name || null
+          if (tx.movement?.partner?.name) {
+            counterparty = `Conveniado: ${tx.movement.partner.name}`
+          } else if (tx.movement?.supplier) {
+            counterparty = `Fornecedor: ${tx.movement.supplier.tradeName || tx.movement.supplier.legalName}`
+          } else if (tx.movement?.destinationUnit?.name) {
+            counterparty = `Para: ${tx.movement.destinationUnit.name}`
+          } else if (tx.movement?.requesterName) {
+            counterparty = `${tx.sector?.name || 'Setor'} (${tx.movement.requesterName})`
+          } else if (tx.movement?.requesterUser?.name) {
+            counterparty = `${tx.sector?.name || 'Setor'} (${tx.movement.requesterUser.name})`
+          } else if (tx.movement?.requesterThirdParty?.name) {
+            counterparty = `${tx.sector?.name || 'Setor'} (${tx.movement.requesterThirdParty.name})`
+          }
+
+          events.push({
+            id: tx.id,
+            source: 'TRANSACTION',
+            movementId: tx.movement?.id ?? null,
+            code: tx.movement?.code ?? null,
+            date: tx.date,
+            nature: opKind,
+            discardReason: tx.movement?.discardReason ?? null,
+            brandName: tx.variant?.brandName ?? 'Padrão',
+            batchNumber: tx.stockBatch?.batchNumber ?? null,
+            unitName: tx.unit.name,
+            sectorOrCounterparty: counterparty,
+            quantity: tx.quantity,
+            unitCost: unitCostVal,
+            unitValue: tx.value,
+            totalValue: lineTotal,
+            operatorName:
+              tx.movement?.operatorUser?.name ?? tx.user?.name ?? null,
+            notes: tx.movement?.notes ?? null,
+          })
+        }
+
+        for (const ev of adjRows) {
+          events.push({
+            id: ev.id,
+            source: 'ADJUSTMENT',
+            movementId: null,
+            code: 'AJUSTE',
+            date: ev.createdAt,
+            nature: ev.eventType,
+            discardReason: null,
+            brandName: null,
+            batchNumber: null,
+            unitName: null,
+            sectorOrCounterparty:
+              ev.eventType === 'COST_ADJUSTMENT'
+                ? 'Cadastro (Custo)'
+                : ev.eventType === 'STOCK_ADJUSTMENT'
+                  ? 'Cadastro (Estoque)'
+                  : 'Cadastro (Status)',
+            quantity:
+              ev.eventType === 'STOCK_ADJUSTMENT'
+                ? (ev.newQty ?? 0) - (ev.previousQty ?? 0)
+                : null,
+            unitCost:
+              ev.eventType === 'COST_ADJUSTMENT' ? (ev.newValue ?? null) : null,
+            unitValue:
+              ev.eventType === 'COST_ADJUSTMENT' ? (ev.newValue ?? null) : null,
+            totalValue: null,
+            operatorName: ev.user?.name ?? null,
+            notes: ev.notes ?? null,
+          })
+        }
+
+        events.sort((a, b) => b.date.getTime() - a.date.getTime())
+
+        return reply.status(200).send({
+          summary: {
+            totalEntriesQty,
+            totalExitsQty,
+            totalDiscardQty,
+            totalValue: Number(totalValue.toFixed(2)),
+            eventsCount: events.length,
+          },
+          events,
+        })
+      }
+    )
 }

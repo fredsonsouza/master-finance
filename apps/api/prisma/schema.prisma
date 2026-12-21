@@ -83,6 +83,7 @@ model User {
   receivedStockRequests StockRequest[] @relation("StockRequestReceiver")
 
   discardedSefazDocuments SefazInboxDocument[] @relation("SefazDocumentDiscarder")
+  itemHistoryEvents       ItemHistoryEvent[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -216,12 +217,40 @@ model Item {
   variants          ItemVariant[]
   transactions      Transaction[]
   stockRequestItems StockRequestItem[]
+  historyEvents     ItemHistoryEvent[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([active])
   @@map("items")
+}
+
+enum ItemHistoryEventType {
+  COST_ADJUSTMENT
+  STOCK_ADJUSTMENT
+  STATUS_CHANGE
+}
+
+model ItemHistoryEvent {
+  id     String @id @default(uuid())
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  eventType     ItemHistoryEventType
+  previousValue Float?
+  newValue      Float?
+  previousQty   Int?
+  newQty        Int?
+  notes         String?
+
+  createdAt DateTime @default(now())
+
+  @@index([itemId, createdAt(sort: Desc)])
+  @@map("item_history_events")
 }
 
 model ItemVariant {

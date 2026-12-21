@@ -430,6 +430,14 @@ export function ItemsContent({
                                     canManage={canManage}
                                     onChanged={() => loadPage(pagination.page)}
                                   />
+                                  <ItemVariantsLotsDialog
+                                    item={item}
+                                    units={units}
+                                    canManage={canManage}
+                                    initialTab="history"
+                                    triggerVariant="history-icon"
+                                    onChanged={() => loadPage(pagination.page)}
+                                  />
                                   {canManage && (
                                     <>
                                       <UpdateItemDialog

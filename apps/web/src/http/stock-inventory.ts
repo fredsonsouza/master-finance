@@ -1291,3 +1291,147 @@ export async function confirmStockRequestReceipt(
     })
     .json<{ status: 'RECEIVED'; receivedAt: string }>()
 }
+
+// --- Block 2: Parent Item History (Kardex) & Purchase Suggestions ---
+
+export interface ItemHistoryEventItem {
+  id: string
+  source: 'TRANSACTION' | 'ADJUSTMENT'
+  movementId: string | null
+  code: string | null
+  date: string
+  nature: string
+  discardReason: string | null
+  brandName: string | null
+  batchNumber: string | null
+  unitName: string | null
+  sectorOrCounterparty: string | null
+  quantity: number | null
+  unitCost: number | null
+  unitValue: number | null
+  totalValue: number | null
+  operatorName: string | null
+  notes: string | null
+}
+
+export interface ItemHistoryResponse {
+  summary: {
+    totalEntriesQty: number
+    totalExitsQty: number
+    totalDiscardQty: number
+    totalValue: number
+    eventsCount: number
+  }
+  events: ItemHistoryEventItem[]
+}
+
+export async function getItemHistory(
+  token: string,
+  itemId: string,
+  params?: {
+    unitId?: string | null
+    startDate?: string | null
+    endDate?: string | null
+    includeAdjustments?: boolean
+    nature?:
+      | 'ALL'
+      | 'ENTRY'
+      | 'EXIT_INTERNAL'
+      | 'EXIT_SALE'
+      | 'TRANSFER'
+      | 'DISCARD'
+      | 'ADJUSTMENT'
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.startDate) searchParams.startDate = params.startDate
+  if (params?.endDate) searchParams.endDate = params.endDate
+  if (params?.includeAdjustments !== undefined) {
+    searchParams.includeAdjustments = params.includeAdjustments
+      ? 'true'
+      : 'false'
+  }
+  if (params?.nature) searchParams.nature = params.nature
+
+  return api
+    .get(`items/${itemId}/history`, {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<ItemHistoryResponse>()
+}
+
+export interface PurchaseSuggestionItem {
+  itemId: string
+  itemName: string
+  active: boolean
+  unitOfMeasure: string
+  categoryName: string | null
+  currentStock: number
+  minQuantity: number | null
+  idealQuantity: number | null
+  demandQuantity: number
+  avgDailyDemand: number
+  discardedQuantity: number
+  discardedCost: number
+  suggestedQuantity: number
+  lastUnitCost: number
+  estimatedTotalCost: number
+  lastSupplierName: string | null
+}
+
+export interface PurchaseSuggestionsResponse {
+  period: {
+    startDate: string
+    endDate: string
+    days: number
+  }
+  summary: {
+    totalItems: number
+    suggestedItemsCount: number
+    totalSuggestedQuantity: number
+    estimatedTotalCost: number
+    totalDiscardedInPeriod: number
+  }
+  items: PurchaseSuggestionItem[]
+}
+
+export async function getPurchaseSuggestionsReport(
+  token: string,
+  params?: {
+    startDate?: string | null
+    endDate?: string | null
+    periodDays?: number
+    unitId?: string | null
+    categoryId?: string | null
+    search?: string | null
+    includeInactive?: boolean
+    onlySuggested?: boolean
+  }
+) {
+  const searchParams: Record<string, string> = {}
+  if (params?.startDate) searchParams.startDate = params.startDate
+  if (params?.endDate) searchParams.endDate = params.endDate
+  if (params?.periodDays) searchParams.periodDays = String(params.periodDays)
+  if (params?.unitId) searchParams.unitId = params.unitId
+  if (params?.categoryId) searchParams.categoryId = params.categoryId
+  if (params?.search) searchParams.search = params.search
+  if (params?.includeInactive !== undefined) {
+    searchParams.includeInactive = params.includeInactive ? 'true' : 'false'
+  }
+  if (params?.onlySuggested !== undefined) {
+    searchParams.onlySuggested = params.onlySuggested ? 'true' : 'false'
+  }
+
+  return api
+    .get('stock/reports/purchase-suggestions', {
+      headers: { Authorization: `Bearer ${token}` },
+      searchParams:
+        Object.keys(searchParams).length > 0 ? searchParams : undefined,
+      next: { revalidate: 0 },
+    })
+    .json<PurchaseSuggestionsResponse>()
+}

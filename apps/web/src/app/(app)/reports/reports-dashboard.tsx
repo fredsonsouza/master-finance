@@ -11,6 +11,7 @@ import type { Unit } from '@/http/get-units'
 import type {
   PartnerStatementReportResponse,
   PartnerSummary,
+  PurchaseSuggestionsResponse,
   StockUsageReportResponse,
 } from '@/http/stock-inventory'
 import { Printer } from 'lucide-react'
@@ -32,6 +33,7 @@ import {
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { PartnerStatementReport } from './partner-statement-report'
+import { PurchaseSuggestionsReport } from './purchase-suggestions-report'
 import { StockUsageReport } from './stock-usage-report'
 
 interface Props {
@@ -39,6 +41,7 @@ interface Props {
   collectionsData: GetCollectionsReportsResponse
   stockUsageData: StockUsageReportResponse
   partnerStatementData: PartnerStatementReportResponse
+  purchaseSuggestionsData: PurchaseSuggestionsResponse
   units: Unit[]
   sectors: Sector[]
   categories: Category[]
@@ -66,6 +69,7 @@ export function ReportsDashboard({
   collectionsData,
   stockUsageData,
   partnerStatementData,
+  purchaseSuggestionsData,
   units,
   sectors,
   categories,
@@ -77,15 +81,23 @@ export function ReportsDashboard({
   hasCollectionsAccess,
   hasStockReportsAccess,
 }: Props) {
-  const defaultTab: 'financial' | 'collections' | 'stock_usage' | 'partners' =
-    hasFinancialAccess
-      ? 'financial'
-      : hasStockReportsAccess
-        ? 'stock_usage'
-        : 'collections'
+  const defaultTab:
+    | 'financial'
+    | 'collections'
+    | 'stock_usage'
+    | 'partners'
+    | 'purchase_suggestions' = hasFinancialAccess
+    ? 'financial'
+    : hasStockReportsAccess
+      ? 'stock_usage'
+      : 'collections'
 
   const [activeTab, setActiveTab] = useState<
-    'financial' | 'collections' | 'stock_usage' | 'partners'
+    | 'financial'
+    | 'collections'
+    | 'stock_usage'
+    | 'partners'
+    | 'purchase_suggestions'
   >(defaultTab)
   const printRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
@@ -196,6 +208,17 @@ export function ReportsDashboard({
             >
               Extrato de Conveniados (Financeiro)
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('purchase_suggestions')}
+              className={`px-4 py-2 text-sm font-semibold border-b-2 cursor-pointer transition-colors ${
+                activeTab === 'purchase_suggestions'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Sugestão de Compra
+            </button>
           </>
         )}
         {hasCollectionsAccess && (
@@ -226,6 +249,12 @@ export function ReportsDashboard({
           initialData={partnerStatementData}
           partners={partners}
           units={units}
+        />
+      ) : activeTab === 'purchase_suggestions' ? (
+        <PurchaseSuggestionsReport
+          initialData={purchaseSuggestionsData}
+          units={units}
+          categories={categories}
         />
       ) : (
         /* View on Screen (Wraps A4 dimensions cleanly without clipping left edge on mobile) */

@@ -1278,4 +1278,295 @@ export async function stockReportsRoutes(app: FastifyInstance) {
         })
       }
     )
+
+  // 6. Purchase Suggestions / Budget List (Sugestão de Compra & Orçamento)
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .get(
+      '/stock/reports/purchase-suggestions',
+      {
+        schema: {
+          tags: ['metrics', 'reports'],
+          summary:
+            'Calculate purchase suggestions based on real demand (excluding discards) with free date range or 30/60/90d presets',
+          security: [{ bearerAuth: [] }],
+          querystring: z.object({
+            startDate: z.string().optional(),
+            endDate: z.string().optional(),
+            periodDays: z.coerce.number().int().min(1).max(365).default(30),
+            unitId: z.string().uuid().optional(),
+            categoryId: z.string().uuid().optional(),
+            search: z.string().optional(),
+            includeInactive: z.enum(['true', 'false']).default('false'),
+            onlySuggested: z.enum(['true', 'false']).default('false'),
+          }),
+          response: {
+            200: z.object({
+              period: z.object({
+                startDate: z.date(),
+                endDate: z.date(),
+                days: z.number().int(),
+              }),
+              summary: z.object({
+                totalItems: z.number().int(),
+                suggestedItemsCount: z.number().int(),
+                totalSuggestedQuantity: z.number().int(),
+                estimatedTotalCost: z.number(),
+                totalDiscardedInPeriod: z.number().int(),
+              }),
+              items: z.array(
+                z.object({
+                  itemId: z.string().uuid(),
+                  itemName: z.string(),
+                  active: z.boolean(),
+                  unitOfMeasure: z.string(),
+                  categoryName: z.string().nullable(),
+                  currentStock: z.number().int(),
+                  minQuantity: z.number().int().nullable(),
+                  idealQuantity: z.number().int().nullable(),
+                  demandQuantity: z.number().int(),
+                  avgDailyDemand: z.number(),
+                  discardedQuantity: z.number().int(),
+                  discardedCost: z.number(),
+                  suggestedQuantity: z.number().int(),
+                  lastUnitCost: z.number(),
+                  estimatedTotalCost: z.number(),
+                  lastSupplierName: z.string().nullable(),
+                })
+              ),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const { user, hasAllUnits } = await resolveAuthorizedStockUser(
+          request.getCurrentUserId
+        )
+
+        let { unitId } = request.query
+        const {
+          startDate,
+          endDate,
+          periodDays,
+          categoryId,
+          search,
+          includeInactive,
+          onlySuggested,
+        } = request.query
+
+        if (!hasAllUnits) {
+          unitId = user.unitId ?? undefined
+        }
+
+        const now = new Date()
+        let rangeStart = new Date(now.getTime() - periodDays * 86_400_000)
+        rangeStart.setUTCHours(0, 0, 0, 0)
+        let rangeEnd = new Date(now)
+        rangeEnd.setUTCHours(23, 59, 59, 999)
+
+        if (startDate) {
+          const s = new Date(startDate)
+          if (!Number.isNaN(s.getTime())) {
+            s.setUTCHours(0, 0, 0, 0)
+            rangeStart = s
+          }
+        }
+        if (endDate) {
+          const e = new Date(endDate)
+          if (!Number.isNaN(e.getTime())) {
+            e.setUTCHours(23, 59, 59, 999)
+            rangeEnd = e
+          }
+        }
+        if (rangeEnd < rangeStart) {
+          const tmp = rangeStart
+          rangeStart = rangeEnd
+          rangeEnd = tmp
+        }
+
+        const computedDays = Math.max(
+          1,
+          Math.round((rangeEnd.getTime() - rangeStart.getTime()) / 86_400_000) +
+            1
+        )
+        const term = search?.trim()
+        const showInactive = includeInactive === 'true'
+
+        const [items, exitTransactions] = await Promise.all([
+          prisma.item.findMany({
+            where: {
+              ...(showInactive ? {} : { active: true }),
+              ...(categoryId ? { categoryId } : {}),
+              ...(term
+                ? { name: { contains: term, mode: 'insensitive' } }
+                : {}),
+            },
+            include: {
+              category: { select: { name: true } },
+              variants: {
+                where: { active: true },
+                include: {
+                  batches: {
+                    where: {
+                      ...(unitId ? { unitId } : {}),
+                    },
+                    include: {
+                      supplier: {
+                        select: { tradeName: true, legalName: true },
+                      },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                  },
+                },
+              },
+            },
+            orderBy: { name: 'asc' },
+          }),
+          prisma.transaction.findMany({
+            where: {
+              type: 'EXIT',
+              date: { gte: rangeStart, lte: rangeEnd },
+              ...(unitId ? { unitId } : {}),
+              ...(categoryId || !showInactive
+                ? {
+                    item: {
+                      ...(categoryId ? { categoryId } : {}),
+                      ...(showInactive ? {} : { active: true }),
+                    },
+                  }
+                : {}),
+            },
+            select: {
+              itemId: true,
+              quantity: true,
+              unitCost: true,
+              value: true,
+              movement: {
+                select: { operationKind: true },
+              },
+              stockBatch: {
+                select: { unitCost: true },
+              },
+            },
+          }),
+        ])
+
+        const demandMap = new Map<string, number>()
+        const discardQtyMap = new Map<string, number>()
+        const discardCostMap = new Map<string, number>()
+
+        for (const tx of exitTransactions) {
+          const opKind = tx.movement?.operationKind ?? 'EXIT_INTERNAL'
+          if (opKind === 'DISCARD') {
+            discardQtyMap.set(
+              tx.itemId,
+              (discardQtyMap.get(tx.itemId) || 0) + tx.quantity
+            )
+            const cost = tx.unitCost ?? tx.stockBatch?.unitCost ?? tx.value ?? 0
+            discardCostMap.set(
+              tx.itemId,
+              (discardCostMap.get(tx.itemId) || 0) + cost * tx.quantity
+            )
+          } else if (opKind === 'EXIT_INTERNAL' || opKind === 'EXIT_SALE') {
+            demandMap.set(
+              tx.itemId,
+              (demandMap.get(tx.itemId) || 0) + tx.quantity
+            )
+          }
+        }
+
+        let suggestedItemsCount = 0
+        let totalSuggestedQuantity = 0
+        let estimatedTotalCost = 0
+        let totalDiscardedInPeriod = 0
+
+        const resultItems = items
+          .map((it) => {
+            const allBatches = it.variants
+              .flatMap((v) => v.batches)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+
+            const currentStock = allBatches.reduce(
+              (sum, b) => sum + (b.currentQuantity > 0 ? b.currentQuantity : 0),
+              0
+            )
+            const latestPricedBatch = allBatches.find((b) => b.unitCost > 0)
+            const lastUnitCost =
+              latestPricedBatch?.unitCost ?? (it.value > 0 ? it.value : 0)
+            const lastSupplier =
+              allBatches.find((b) => b.supplier)?.supplier ?? null
+
+            const demandQuantity = demandMap.get(it.id) || 0
+            const discardedQuantity = discardQtyMap.get(it.id) || 0
+            const discardedCost = Number(
+              (discardCostMap.get(it.id) || 0).toFixed(2)
+            )
+            const avgDailyDemand = Number(
+              (demandQuantity / computedDays).toFixed(2)
+            )
+
+            const targetStock = Math.max(
+              demandQuantity,
+              it.idealQuantity ?? it.minQuantity ?? 0
+            )
+            const suggestedQuantity = Math.max(0, targetStock - currentStock)
+            const itemEstimatedCost = Number(
+              (suggestedQuantity * lastUnitCost).toFixed(2)
+            )
+
+            totalDiscardedInPeriod += discardedQuantity
+            if (suggestedQuantity > 0) {
+              suggestedItemsCount++
+              totalSuggestedQuantity += suggestedQuantity
+              estimatedTotalCost += itemEstimatedCost
+            }
+
+            return {
+              itemId: it.id,
+              itemName: it.name,
+              active: it.active !== false,
+              unitOfMeasure: it.unitOfMeasure,
+              categoryName: it.category?.name ?? null,
+              currentStock,
+              minQuantity: it.minQuantity,
+              idealQuantity: it.idealQuantity,
+              demandQuantity,
+              avgDailyDemand,
+              discardedQuantity,
+              discardedCost,
+              suggestedQuantity,
+              lastUnitCost: Number(lastUnitCost.toFixed(4)),
+              estimatedTotalCost: itemEstimatedCost,
+              lastSupplierName:
+                lastSupplier?.tradeName || lastSupplier?.legalName || null,
+            }
+          })
+          .filter((row) =>
+            onlySuggested === 'true' ? row.suggestedQuantity > 0 : true
+          )
+          .sort((a, b) => {
+            if (b.suggestedQuantity !== a.suggestedQuantity) {
+              return b.suggestedQuantity - a.suggestedQuantity
+            }
+            return a.itemName.localeCompare(b.itemName, 'pt-BR')
+          })
+
+        return reply.status(200).send({
+          period: {
+            startDate: rangeStart,
+            endDate: rangeEnd,
+            days: computedDays,
+          },
+          summary: {
+            totalItems: resultItems.length,
+            suggestedItemsCount,
+            totalSuggestedQuantity,
+            estimatedTotalCost: Number(estimatedTotalCost.toFixed(2)),
+            totalDiscardedInPeriod,
+          },
+          items: resultItems,
+        })
+      }
+    )
 }
