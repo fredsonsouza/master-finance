@@ -163,21 +163,89 @@ export function EvaluationsContent({
   const [editObservation, setEditObservation] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
+  // Build unit/group selector options for both Podium and History filters.
+  // Only split a Unit into "UNIT - RECEPÇÃO" and "UNIT - DEPT" when at least
+  // one RECEPTION department with `separatePodium` applies to that Unit.
+  const separatePodiumDeptIds = new Set(
+    separatePodiumDepartments.map((d) => d.id)
+  )
+
+  const unitGroupOptions: {
+    key: string
+    unitId: string
+    departmentId: string | null
+    excludeSeparateDepts: boolean
+    label: string
+  }[] = (() => {
+    const opts: {
+      key: string
+      unitId: string
+      departmentId: string | null
+      excludeSeparateDepts: boolean
+      label: string
+    }[] = []
+    for (const u of units) {
+      const unitSeparateDepts = separatePodiumDepartments.filter(
+        (d) => !d.unitIds || d.unitIds.length === 0 || d.unitIds.includes(u.id)
+      )
+      if (unitSeparateDepts.length === 0) {
+        opts.push({
+          key: u.id,
+          unitId: u.id,
+          departmentId: null,
+          excludeSeparateDepts: false,
+          label: u.name,
+        })
+        continue
+      }
+      opts.push({
+        key: `${u.id}::reception`,
+        unitId: u.id,
+        departmentId: null,
+        excludeSeparateDepts: true,
+        label: `${u.name} - RECEPÇÃO`,
+      })
+      for (const d of unitSeparateDepts) {
+        opts.push({
+          key: `${u.id}::${d.id}`,
+          unitId: u.id,
+          departmentId: d.id,
+          excludeSeparateDepts: false,
+          label: `${u.name} - ${d.name.toUpperCase()}`,
+        })
+      }
+    }
+    return opts
+  })()
+
+  function getHistoryFilterParams(historyOptionKey: string) {
+    const opt = unitGroupOptions.find((o) => o.key === historyOptionKey)
+    return {
+      opt,
+      unitId: opt?.unitId || undefined,
+      departmentId: opt?.departmentId || undefined,
+      excludeSeparateDepts: opt?.excludeSeparateDepts || undefined,
+    }
+  }
+
   // Fetch paginated history evaluations
   async function loadEvaluationsPage(
     page: number,
     sellerId = selectedSellerId,
-    unitId = selectedHistoryUnitId,
+    historyOptionKey = selectedHistoryUnitId,
     start = startDate,
     end = endDate,
     includePodium = false
   ) {
     setIsFetchingData(true)
+    const historyFilter = getHistoryFilterParams(historyOptionKey)
     const res = await fetchEvaluationsAction({
       page,
       perPage: pagination.perPage || 10,
       sellerId: sellerId || undefined,
-      unitId: unitId || undefined,
+      unitId: historyFilter.unitId,
+      departmentId: historyFilter.departmentId,
+      excludeSeparateDepts: historyFilter.excludeSeparateDepts,
       startDate: start || undefined,
       endDate: end || undefined,
       includePodium,
@@ -196,51 +264,6 @@ export function EvaluationsContent({
     setIsFetchingData(false)
   }
 
-  // Build podium selector options:
-  // If any RECEPTION department has `separatePodium` (e.g. Call Center),
-  // split podium options per Unit (e.g. "Matriz — Recepção" vs "Matriz — Call Center")
-  // without needing a fake physical Unit.
-  const podiumOptions = (() => {
-    if (separatePodiumDepartments.length === 0) {
-      return units.map((u) => ({
-        key: u.id,
-        unitId: u.id,
-        departmentId: null as string | null,
-        excludeSeparateDepts: false,
-        label: u.name,
-      }))
-    }
-    const opts: {
-      key: string
-      unitId: string
-      departmentId: string | null
-      excludeSeparateDepts: boolean
-      label: string
-    }[] = []
-    for (const u of units) {
-      opts.push({
-        key: `${u.id}::reception`,
-        unitId: u.id,
-        departmentId: null,
-        excludeSeparateDepts: true,
-        label: `${u.name} — Recepção`,
-      })
-      for (const d of separatePodiumDepartments) {
-        const appliesToUnit =
-          !d.unitIds || d.unitIds.length === 0 || d.unitIds.includes(u.id)
-        if (!appliesToUnit) continue
-        opts.push({
-          key: `${u.id}::${d.id}`,
-          unitId: u.id,
-          departmentId: d.id,
-          excludeSeparateDepts: false,
-          label: `${u.name} — ${d.name}`,
-        })
-      }
-    }
-    return opts
-  })()
-
   // Handle unit/group change specifically for Podium
   async function handlePodiumUnitChange(
     optionKey: string,
@@ -252,18 +275,22 @@ export function EvaluationsContent({
       return
     }
 
-    const opt = podiumOptions.find((o) => o.key === optionKey)
+    const opt = unitGroupOptions.find((o) => o.key === optionKey)
     if (!opt) {
       setPodium([])
       return
     }
+
+    const historyFilter = getHistoryFilterParams(selectedHistoryUnitId)
 
     setIsFetchingPodium(true)
     const res = await fetchEvaluationsAction({
       page: pagination.page,
       perPage: pagination.perPage,
       sellerId: selectedSellerId || undefined,
-      unitId: selectedHistoryUnitId || undefined,
+      unitId: historyFilter.unitId,
+      departmentId: historyFilter.departmentId,
+      excludeSeparateDepts: historyFilter.excludeSeparateDepts,
       startDate: startDate || undefined,
       endDate: endDate || undefined,
       podiumUnitId: opt.unitId,
@@ -344,11 +371,14 @@ export function EvaluationsContent({
     setIsExportingPdf(true)
     try {
       // Fetch all items (up to 500) matching the current filter without podium recalculation
+      const historyFilter = getHistoryFilterParams(selectedHistoryUnitId)
       const res = await fetchEvaluationsAction({
         page: 1,
         perPage: 500,
         sellerId: selectedSellerId || undefined,
-        unitId: selectedHistoryUnitId || undefined,
+        unitId: historyFilter.unitId,
+        departmentId: historyFilter.departmentId,
+        excludeSeparateDepts: historyFilter.excludeSeparateDepts,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         includePodium: false,
@@ -359,7 +389,6 @@ export function EvaluationsContent({
       const metricsToExport =
         res.success && res.data ? res.data.metrics : metrics
 
-      const activeUnitObj = units.find((u) => u.id === selectedHistoryUnitId)
       const activeSellerObj = sellers.find((s) => s.id === selectedSellerId)
 
       let periodDescription = 'Todo o Histórico'
@@ -374,7 +403,9 @@ export function EvaluationsContent({
       await downloadEvaluationsPdf({
         evaluations: dataToExport,
         metrics: metricsToExport,
-        unitName: activeUnitObj ? activeUnitObj.name : 'Todas as Unidades',
+        unitName: historyFilter.opt
+          ? historyFilter.opt.label
+          : 'Todas as Unidades',
         sellerName: isSeller
           ? currentUser.name
           : activeSellerObj
@@ -398,7 +429,7 @@ export function EvaluationsContent({
 
     setIsExportingPodiumPdf(true)
     try {
-      const activeOpt = podiumOptions.find(
+      const activeOpt = unitGroupOptions.find(
         (o) => o.key === selectedPodiumUnitId
       )
       await downloadPodiumPdf({
@@ -478,19 +509,32 @@ export function EvaluationsContent({
       ? activeSeller.name
       : ''
 
-  const selectedUnitObj = podiumOptions.find(
+  const selectedUnitObj = unitGroupOptions.find(
     (o) => o.key === selectedPodiumUnitId
   )
     ? {
         name:
-          podiumOptions.find((o) => o.key === selectedPodiumUnitId)?.label ||
+          unitGroupOptions.find((o) => o.key === selectedPodiumUnitId)?.label ||
           '',
       }
     : undefined
 
-  // Filter sellers shown in dropdown based on selected unit if any
-  const filteredSellers = selectedHistoryUnitId
-    ? sellers.filter((s) => s.unitId === selectedHistoryUnitId)
+  // Filter sellers shown in dropdown based on selected unit/group if any
+  const selectedHistoryOpt = unitGroupOptions.find(
+    (o) => o.key === selectedHistoryUnitId
+  )
+  const filteredSellers = selectedHistoryOpt
+    ? sellers.filter((s) => {
+        if (s.unitId !== selectedHistoryOpt.unitId) return false
+        const sellerDeptId = s.employee?.department?.id ?? null
+        if (selectedHistoryOpt.departmentId) {
+          return sellerDeptId === selectedHistoryOpt.departmentId
+        }
+        if (selectedHistoryOpt.excludeSeparateDepts) {
+          return !sellerDeptId || !separatePodiumDeptIds.has(sellerDeptId)
+        }
+        return true
+      })
     : sellers
 
   return (
@@ -538,7 +582,7 @@ export function EvaluationsContent({
                         ? 'Escolha unidade / grupo'
                         : 'Escolha uma unidade'}
                     </option>
-                    {podiumOptions.map((opt) => (
+                    {unitGroupOptions.map((opt) => (
                       <option key={opt.key} value={opt.key}>
                         {opt.label}
                       </option>
@@ -767,9 +811,9 @@ export function EvaluationsContent({
                 className="w-full border-outline bg-surface text-on-surface focus-visible:border-primary focus-visible:ring-primary h-9 cursor-pointer rounded-md border px-3 text-xs focus-visible:ring-1 focus-visible:outline-none"
               >
                 <option value="">Todas as Unidades</option>
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
+                {unitGroupOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
