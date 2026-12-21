@@ -35,6 +35,7 @@ import {
   Inbox,
   KeyRound,
   Loader2,
+  MessageSquareText,
   PackagePlus,
   RefreshCw,
   RotateCcw,
@@ -54,6 +55,7 @@ import {
   prepareInboxImportAction,
   restoreInboxDocumentAction,
   syncCertificateFromInboxAction,
+  updateInboxDocumentNotesAction,
 } from './actions'
 
 interface Props {
@@ -153,6 +155,39 @@ export function NfeInboxContent({
   const [discardPreset, setDiscardPreset] = useState(DISCARD_PRESETS[0])
   const [discardCustomReason, setDiscardCustomReason] = useState('')
   const [isDiscarding, setIsDiscarding] = useState(false)
+
+  // Notes modal
+  const [notesDoc, setNotesDoc] = useState<SefazInboxDocumentItem | null>(null)
+  const [notesInput, setNotesInput] = useState('')
+  const [isSavingNotes, setIsSavingNotes] = useState(false)
+
+  async function handleSaveNotes() {
+    if (!notesDoc) return
+    setIsSavingNotes(true)
+    const res = await updateInboxDocumentNotesAction(
+      notesDoc.id,
+      notesInput.trim() || null
+    )
+    setIsSavingNotes(false)
+    if (res.success && res.data) {
+      toast.success(
+        res.data.hasNotes
+          ? 'Observação salva na NF-e!'
+          : 'Observação removida da NF-e.'
+      )
+      setInbox((prev) => ({
+        ...prev,
+        documents: prev.documents.map((d) =>
+          d.id === notesDoc.id
+            ? { ...d, notes: res.data!.notes, hasNotes: res.data!.hasNotes }
+            : d
+        ),
+      }))
+      setNotesDoc(null)
+    } else {
+      toast.error(res.message || 'Erro ao salvar observação.')
+    }
+  }
 
   // Preloaded ImportNfeDialog
   const [importDialogOpen, setImportDialogOpen] = useState(false)
@@ -742,6 +777,21 @@ export function NfeInboxContent({
                             : 'Ciência OK'}
                         </span>
                       )}
+
+                      {doc.hasNotes && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotesDoc(doc)
+                            setNotesInput(doc.notes || '')
+                          }}
+                          title="Esta NF-e possui uma observação registrada — clique para visualizar"
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-800 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold hover:bg-amber-500/30 transition-colors cursor-pointer"
+                        >
+                          <MessageSquareText className="h-3 w-3" />
+                          Obs.
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
@@ -825,6 +875,29 @@ export function NfeInboxContent({
                         </a>
                       </Button>
                     )}
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setNotesDoc(doc)
+                        setNotesInput(doc.notes || '')
+                      }}
+                      title={
+                        doc.hasNotes
+                          ? 'Ver ou editar observação desta NF-e'
+                          : 'Adicionar observação a esta NF-e'
+                      }
+                      className={`h-8 text-xs gap-1 cursor-pointer ${
+                        doc.hasNotes
+                          ? 'text-amber-700 dark:text-amber-400 hover:bg-amber-500/10'
+                          : 'text-on-surface-variant hover:text-primary'
+                      }`}
+                    >
+                      <MessageSquareText className="h-3.5 w-3.5" />
+                      {doc.hasNotes ? 'Obs.' : '+ Obs.'}
+                    </Button>
 
                     {(doc.inboxStatus === 'READY_TO_IMPORT' ||
                       doc.inboxStatus === 'PENDING_XML') && (
@@ -1011,6 +1084,103 @@ export function NfeInboxContent({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* NF-e Notes Dialog */}
+      <Dialog
+        open={Boolean(notesDoc)}
+        onOpenChange={(open) => !open && setNotesDoc(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageSquareText className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              Observação da NF-e
+            </DialogTitle>
+            <DialogDescription>
+              NF-e <strong>{notesDoc?.invoiceNumber || '—'}</strong> •{' '}
+              <strong>{notesDoc?.supplierName}</strong>
+              <br />
+              Use para sinalizar ocorrências ao Estoque ou Financeiro. Na lista,
+              apenas um ícone de destaque será exibido.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 pt-2">
+            <textarea
+              value={notesInput}
+              onChange={(e) => setNotesInput(e.target.value)}
+              rows={4}
+              maxLength={1000}
+              placeholder="Ex.: Falta 1 caixa no recebimento, divergência de valor com o pedido, aguardando carta de correção..."
+              className="w-full rounded-md border border-outline bg-surface px-3 py-2 text-xs text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-on-surface-variant">
+                {notesInput.length}/1000 caracteres
+              </span>
+              <div className="flex items-center gap-2">
+                {notesDoc?.hasNotes && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSavingNotes}
+                    onClick={async () => {
+                      if (!notesDoc) return
+                      setIsSavingNotes(true)
+                      const res = await updateInboxDocumentNotesAction(
+                        notesDoc.id,
+                        null
+                      )
+                      setIsSavingNotes(false)
+                      if (res.success) {
+                        toast.success('Observação removida.')
+                        setInbox((prev) => ({
+                          ...prev,
+                          documents: prev.documents.map((d) =>
+                            d.id === notesDoc.id
+                              ? { ...d, notes: null, hasNotes: false }
+                              : d
+                          ),
+                        }))
+                        setNotesDoc(null)
+                      } else {
+                        toast.error(
+                          res.message || 'Erro ao remover observação.'
+                        )
+                      }
+                    }}
+                    className="text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                  >
+                    Limpar
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isSavingNotes}
+                  onClick={() => setNotesDoc(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isSavingNotes}
+                  onClick={handleSaveNotes}
+                  className="gap-1.5 cursor-pointer"
+                >
+                  {isSavingNotes && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Salvar Observação
+                </Button>
+              </div>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 

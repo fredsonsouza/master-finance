@@ -114,6 +114,7 @@ export function getMovementCodePrefix(
 ): string {
   if (operationKind === 'EXIT_SALE') return 'VND'
   if (operationKind === 'TRANSFER') return 'TRF'
+  if (operationKind === 'DISCARD') return 'DSC'
   return type === 'ENTRY' ? 'ENT' : 'SAI'
 }
 

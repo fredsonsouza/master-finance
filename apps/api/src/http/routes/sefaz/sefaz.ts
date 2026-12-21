@@ -678,6 +678,8 @@ export async function sefazRoutes(app: FastifyInstance) {
                     'CANCELLED',
                   ]),
                   hasXml: z.boolean(),
+                  notes: z.string().nullable(),
+                  hasNotes: z.boolean(),
                   discardReason: z.string().nullable(),
                   discardedAt: z.date().nullable(),
                   certificate: z.object({
@@ -766,6 +768,7 @@ export async function sefazRoutes(app: FastifyInstance) {
               manifestationStatus: true,
               inboxStatus: true,
               xmlContent: true,
+              notes: true,
               discardReason: true,
               discardedAt: true,
               createdAt: true,
@@ -834,6 +837,8 @@ export async function sefazRoutes(app: FastifyInstance) {
             manifestationStatus: d.manifestationStatus,
             inboxStatus: d.inboxStatus,
             hasXml: Boolean(d.xmlContent),
+            notes: d.notes ?? null,
+            hasNotes: Boolean(d.notes?.trim()),
             discardReason: d.discardReason,
             discardedAt: d.discardedAt,
             certificate: {
@@ -1103,6 +1108,63 @@ export async function sefazRoutes(app: FastifyInstance) {
         return reply.status(200).send({
           id: updated.id,
           inboxStatus: updated.inboxStatus,
+        })
+      }
+    )
+
+  // 13. Save or clear operational notes on an NF-e inbox document
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .patch(
+      '/sefaz/inbox/:id/notes',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'Update or clear notes on an NF-e inbox document',
+          security: [{ bearerAuth: [] }],
+          params: z.object({ id: z.string().uuid() }),
+          body: z.object({
+            notes: z.string().max(1000).nullable(),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              notes: z.string().nullable(),
+              hasNotes: z.boolean(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const doc = await prisma.sefazInboxDocument.findUnique({
+          where: { id: request.params.id },
+        })
+        if (!doc) {
+          throw new BadRequestError('Documento NF-e não encontrado.')
+        }
+
+        const cleanedNotes = request.body.notes?.trim() || null
+        const updated = await prisma.sefazInboxDocument.update({
+          where: { id: doc.id },
+          data: { notes: cleanedNotes },
+        })
+
+        await logAction({
+          userId: user.id,
+          action: 'UPDATE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: doc.id,
+          details: cleanedNotes
+            ? `Atualizou observação da NF-e ${doc.invoiceNumber || doc.accessKey} (${doc.supplierName}).`
+            : `Removeu observação da NF-e ${doc.invoiceNumber || doc.accessKey} (${doc.supplierName}).`,
+        })
+
+        return reply.status(200).send({
+          id: updated.id,
+          notes: updated.notes ?? null,
+          hasNotes: Boolean(updated.notes?.trim()),
         })
       }
     )

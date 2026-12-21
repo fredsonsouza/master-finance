@@ -72,6 +72,8 @@ export interface SefazInboxDocumentItem {
   manifestationStatus: 'NONE' | 'SCIENCE_SENT' | 'CONFIRMED'
   inboxStatus: SefazInboxStatus
   hasXml: boolean
+  notes: string | null
+  hasNotes: boolean
   discardReason: string | null
   discardedAt: string | null
   certificate: {
@@ -292,4 +294,17 @@ export async function restoreSefazDocument(token: string, documentId: string) {
       headers: { Authorization: `Bearer ${token}` },
     })
     .json<{ id: string; inboxStatus: string }>()
+}
+
+export async function updateSefazDocumentNotes(
+  token: string,
+  documentId: string,
+  notes: string | null
+) {
+  return api
+    .patch(`sefaz/inbox/${documentId}/notes`, {
+      headers: { Authorization: `Bearer ${token}` },
+      json: { notes },
+    })
+    .json<{ id: string; notes: string | null; hasNotes: boolean }>()
 }

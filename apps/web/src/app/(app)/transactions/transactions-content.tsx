@@ -31,6 +31,7 @@ import {
   FileCode2,
   Handshake,
   Loader2,
+  PackageX,
   Printer,
   Search,
   Trash2,
@@ -102,6 +103,13 @@ function renderOperationBadge(mov: StockMovement) {
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-bold">
           <ArrowLeftRight className="h-3 w-3" />
           TRANSF.
+        </span>
+      )
+    case 'DISCARD':
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-500/35 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[10px] font-bold">
+          <PackageX className="h-3 w-3" />
+          DESCARTE
         </span>
       )
     default:
@@ -400,6 +408,7 @@ export function TransactionsContent({
                 <option value="EXIT_INTERNAL">Saída Interna</option>
                 <option value="EXIT_SALE">Venda / Conveniado</option>
                 <option value="TRANSFER">Transferência</option>
+                <option value="DISCARD">Descarte / Perda</option>
               </select>
 
               <select
@@ -544,6 +553,17 @@ export function TransactionsContent({
                       const isExpanded = Boolean(expandedIds[mov.id])
                       const isEntry = mov.type === 'ENTRY'
                       const isSale = mov.operationKind === 'EXIT_SALE'
+                      const isDiscard = mov.operationKind === 'DISCARD'
+                      const discardReasonLabel =
+                        mov.discardReason === 'EXPIRATION'
+                          ? 'Vencimento'
+                          : mov.discardReason === 'DAMAGE'
+                            ? 'Avaria'
+                            : mov.discardReason === 'CONTAMINATION'
+                              ? 'Contaminação'
+                              : mov.discardReason === 'OTHER'
+                                ? 'Outro'
+                                : null
                       const hasExpiredOverride = mov.items.some(
                         (i) => i.expiredOverrideConfirmed
                       )
@@ -592,6 +612,11 @@ export function TransactionsContent({
                               {mov.invoiceNumber && (
                                 <div className="text-[10px] text-on-surface-variant font-mono mt-0.5">
                                   NF-e nº {mov.invoiceNumber}
+                                </div>
+                              )}
+                              {isDiscard && discardReasonLabel && (
+                                <div className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold mt-0.5">
+                                  Motivo: {discardReasonLabel}
                                 </div>
                               )}
                             </td>
@@ -661,19 +686,22 @@ export function TransactionsContent({
 
                             <td className="px-3 py-3 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setReceiptMovement(mov)}
-                                  className="h-7 px-2 gap-1 text-[11px] cursor-pointer"
-                                  title="Visualizar e imprimir comprovante (80mm ou A4)"
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                  Recibo
-                                </Button>
+                                {!isDiscard && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setReceiptMovement(mov)}
+                                    className="h-7 px-2 gap-1 text-[11px] cursor-pointer"
+                                    title="Visualizar e imprimir comprovante (80mm ou A4)"
+                                  >
+                                    <Printer className="h-3.5 w-3.5" />
+                                    Recibo
+                                  </Button>
+                                )}
 
                                 {!isEntry &&
+                                  !isDiscard &&
                                   mov.receiptStatus === 'PENDING' && (
                                     <Button
                                       type="button"

@@ -33,6 +33,7 @@ export async function updateItem(app: FastifyInstance) {
             minQuantity: z.number().int().min(0).nullable().optional(),
             idealQuantity: z.number().int().min(0).nullable().optional(),
             requiresExpiration: z.boolean().optional(),
+            active: z.boolean().optional(),
           }),
           response: {
             204: z.null(),
@@ -83,6 +84,7 @@ export async function updateItem(app: FastifyInstance) {
           minQuantity,
           idealQuantity,
           requiresExpiration,
+          active,
         } = request.body
 
         if (categoryId) {
@@ -132,6 +134,7 @@ export async function updateItem(app: FastifyInstance) {
               ...(requiresExpiration !== undefined
                 ? { requiresExpiration }
                 : {}),
+              ...(active !== undefined ? { active } : {}),
             },
           })
         } catch (dbError) {
@@ -152,16 +155,24 @@ export async function updateItem(app: FastifyInstance) {
               ...(requiresExpiration !== undefined
                 ? { requiresExpiration }
                 : {}),
+              ...(active !== undefined ? { active } : {}),
             },
           })
         }
+
+        const statusDetail =
+          active !== undefined && active !== targetItem.active
+            ? active
+              ? ' (reativado)'
+              : ' (inativado)'
+            : ''
 
         await logAction({
           userId,
           action: 'UPDATE',
           resource: 'ITEM',
           resourceId: targetItemId,
-          details: `Editou o item/procedimento ${updatedItem.name}`,
+          details: `Editou o item/procedimento ${updatedItem.name}${statusDetail}`,
         })
 
         return reply.status(204).send(null)

@@ -14,7 +14,8 @@ export async function fetchStockUsageReportAction(params?: {
   categoryId?: string | null
   itemId?: string | null
   partnerId?: string | null
-  operationKind?: 'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER'
+  operationKind?: 'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER' | 'DISCARD'
+  includeInactive?: boolean
   search?: string | null
 }) {
   const { token } = await auth()

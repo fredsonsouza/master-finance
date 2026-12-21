@@ -11,6 +11,7 @@ import {
   prepareSefazImport,
   restoreSefazDocument,
   syncSefazCertificate,
+  updateSefazDocumentNotes,
 } from '@/http/sefaz'
 import { revalidatePath } from 'next/cache'
 
@@ -163,6 +164,27 @@ export async function restoreInboxDocumentAction(documentId: string) {
     return {
       success: false,
       message: await extractErrorMessage(err, 'Erro ao restaurar NF-e.'),
+    }
+  }
+}
+
+export async function updateInboxDocumentNotesAction(
+  documentId: string,
+  notes: string | null
+) {
+  const { token } = await auth()
+  try {
+    const data = await updateSefazDocumentNotes(token, documentId, notes)
+    revalidatePath('/nfe-inbox')
+    return { success: true, data, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      data: null,
+      message: await extractErrorMessage(
+        err,
+        'Erro ao salvar observação da NF-e.'
+      ),
     }
   }
 }

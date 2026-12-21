@@ -19,6 +19,7 @@ export interface Item {
   minQuantity?: number | null
   idealQuantity?: number | null
   requiresExpiration?: boolean
+  active?: boolean
   categoryId?: string | null
   sectorId?: string | null
   createdAt: string
@@ -52,6 +53,7 @@ export async function getItems(
     search?: string | null
     categoryId?: string | null
     sectorId?: string | null
+    active?: 'true' | 'false' | 'all'
     page?: number
     perPage?: number
   }
@@ -60,6 +62,7 @@ export async function getItems(
   if (params?.search) searchParams.search = params.search
   if (params?.categoryId) searchParams.categoryId = params.categoryId
   if (params?.sectorId) searchParams.sectorId = params.sectorId
+  if (params?.active) searchParams.active = params.active
   if (params?.page) searchParams.page = String(params.page)
   if (params?.perPage) searchParams.perPage = String(params.perPage)
 

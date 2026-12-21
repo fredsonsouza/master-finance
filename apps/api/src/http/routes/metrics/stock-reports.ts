@@ -136,6 +136,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           prisma.stockBatch.findMany({
             where: {
               currentQuantity: { gt: 0 },
+              variant: { item: { active: true } },
               ...(unitId ? { unitId } : {}),
             },
             include: {
@@ -155,6 +156,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           }),
           prisma.item.findMany({
             where: {
+              active: true,
               minQuantity: { not: null },
             },
             select: {
@@ -521,6 +523,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
             levelStatus: z
               .enum(['ALL', 'BELOW_MIN', 'BELOW_IDEAL', 'OK', 'UNCONFIGURED'])
               .default('ALL'),
+            includeInactive: z.enum(['true', 'false']).default('false'),
             search: z.string().optional(),
           }),
           response: {
@@ -559,7 +562,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
         )
 
         let { unitId } = request.query
-        const { categoryId, levelStatus, search } = request.query
+        const { categoryId, levelStatus, includeInactive, search } =
+          request.query
         if (!hasAllUnits) {
           unitId = user.unitId ?? undefined
         }
@@ -568,6 +572,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
 
         const items = await prisma.item.findMany({
           where: {
+            ...(includeInactive === 'true' ? {} : { active: true }),
             ...(categoryId ? { categoryId } : {}),
             ...(term ? { name: { contains: term, mode: 'insensitive' } } : {}),
           },
@@ -689,8 +694,15 @@ export async function stockReportsRoutes(app: FastifyInstance) {
             itemId: z.string().uuid().optional(),
             partnerId: z.string().uuid().optional(),
             operationKind: z
-              .enum(['ALL', 'EXIT_INTERNAL', 'EXIT_SALE', 'TRANSFER'])
+              .enum([
+                'ALL',
+                'EXIT_INTERNAL',
+                'EXIT_SALE',
+                'TRANSFER',
+                'DISCARD',
+              ])
               .default('ALL'),
+            includeInactive: z.enum(['true', 'false']).default('false'),
             search: z.string().optional(),
           }),
           response: {
@@ -700,6 +712,18 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                 totalQuantity: z.number().int(),
                 totalCost: z.number(),
                 totalValue: z.number(),
+              }),
+              discardSummary: z.object({
+                totalLines: z.number().int(),
+                totalQuantity: z.number().int(),
+                totalCost: z.number(),
+                byReason: z.array(
+                  z.object({
+                    reason: z.string(),
+                    quantity: z.number().int(),
+                    totalCost: z.number(),
+                  })
+                ),
               }),
               bySector: z.array(
                 z.object({
@@ -721,6 +745,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                   date: z.date(),
                   movementCode: z.string().nullable(),
                   operationKind: z.string(),
+                  discardReason: z.string().nullable(),
                   unitName: z.string(),
                   destinationUnitName: z.string().nullable(),
                   sectorName: z.string(),
@@ -759,6 +784,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           itemId,
           partnerId,
           operationKind,
+          includeInactive,
           search,
         } = request.query
 
@@ -768,6 +794,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
 
         const dateRange = parseDateRange(startDate, endDate)
         const term = search?.trim()
+        const showInactive = includeInactive === 'true'
 
         const transactions = await prisma.transaction.findMany({
           where: {
@@ -776,8 +803,17 @@ export async function stockReportsRoutes(app: FastifyInstance) {
             ...(unitId ? { unitId } : {}),
             ...(sectorId ? { sectorId } : {}),
             ...(itemId ? { itemId } : {}),
-            ...(categoryId ? { item: { categoryId } } : {}),
-            ...(operationKind !== 'ALL' ? { movement: { operationKind } } : {}),
+            ...(categoryId || !showInactive
+              ? {
+                  item: {
+                    ...(categoryId ? { categoryId } : {}),
+                    ...(showInactive ? {} : { active: true }),
+                  },
+                }
+              : {}),
+            ...(operationKind !== 'ALL' && operationKind !== 'DISCARD'
+              ? { movement: { operationKind } }
+              : {}),
             ...(partnerId ? { movement: { partnerId } } : {}),
             ...(term
               ? {
@@ -838,6 +874,14 @@ export async function stockReportsRoutes(app: FastifyInstance) {
         let totalCost = 0
         let totalValue = 0
 
+        let discardLinesCount = 0
+        let discardQuantity = 0
+        let discardCost = 0
+        const discardByReasonAgg = new Map<
+          string,
+          { reason: string; quantity: number; totalCost: number }
+        >()
+
         const sectorAgg = new Map<
           string,
           { name: string; quantity: number; totalValue: number }
@@ -847,13 +891,64 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           { name: string; quantity: number; totalValue: number }
         >()
 
-        const lines = transactions.map((tx) => {
+        const lines: {
+          id: string
+          date: Date
+          movementCode: string | null
+          operationKind: string
+          discardReason: string | null
+          unitName: string
+          destinationUnitName: string | null
+          sectorName: string
+          partnerName: string | null
+          requesterName: string | null
+          itemName: string
+          unitOfMeasure: string
+          categoryName: string | null
+          brandName: string
+          batchNumber: string | null
+          expirationDate: Date | null
+          quantity: number
+          unitCost: number
+          markupPercent: number | null
+          unitValue: number
+          totalCost: number
+          totalValue: number
+          expiredOverrideConfirmed: boolean
+        }[] = []
+
+        for (const tx of transactions) {
+          const opKind = tx.movement?.operationKind ?? 'EXIT_INTERNAL'
+          const isDiscardTx = opKind === 'DISCARD'
           const sectorName = tx.sector?.name || 'Sem Setor'
           const categoryName = tx.item.category?.name || null
           const baseUnitCost =
             tx.unitCost ?? tx.stockBatch?.unitCost ?? tx.value
           const lineCost = Number((baseUnitCost * tx.quantity).toFixed(2))
           const lineValue = Number((tx.value * tx.quantity).toFixed(2))
+
+          if (isDiscardTx) {
+            discardLinesCount++
+            discardQuantity += tx.quantity
+            discardCost += lineCost
+            const reasonKey = tx.movement?.discardReason ?? 'OTHER'
+            const rEntry = discardByReasonAgg.get(reasonKey) || {
+              reason: reasonKey,
+              quantity: 0,
+              totalCost: 0,
+            }
+            rEntry.quantity += tx.quantity
+            rEntry.totalCost = Number((rEntry.totalCost + lineCost).toFixed(2))
+            discardByReasonAgg.set(reasonKey, rEntry)
+
+            if (operationKind !== 'DISCARD') {
+              continue
+            }
+          }
+
+          if (!isDiscardTx && operationKind === 'DISCARD') {
+            continue
+          }
 
           totalQuantity += tx.quantity
           totalCost += lineCost
@@ -878,11 +973,12 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           cEntry.totalValue = Number((cEntry.totalValue + lineValue).toFixed(2))
           catAgg.set(catKey, cEntry)
 
-          return {
+          lines.push({
             id: tx.id,
             date: tx.date,
             movementCode: tx.movement?.code ?? null,
-            operationKind: tx.movement?.operationKind ?? 'EXIT_INTERNAL',
+            operationKind: opKind,
+            discardReason: tx.movement?.discardReason ?? null,
             unitName: tx.unit.name,
             destinationUnitName: tx.movement?.destinationUnit?.name ?? null,
             sectorName,
@@ -905,8 +1001,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
             totalCost: lineCost,
             totalValue: lineValue,
             expiredOverrideConfirmed: tx.expiredOverrideConfirmed,
-          }
-        })
+          })
+        }
 
         return reply.status(200).send({
           summary: {
@@ -914,6 +1010,14 @@ export async function stockReportsRoutes(app: FastifyInstance) {
             totalQuantity,
             totalCost: Number(totalCost.toFixed(2)),
             totalValue: Number(totalValue.toFixed(2)),
+          },
+          discardSummary: {
+            totalLines: discardLinesCount,
+            totalQuantity: discardQuantity,
+            totalCost: Number(discardCost.toFixed(2)),
+            byReason: Array.from(discardByReasonAgg.values()).sort(
+              (a, b) => b.totalCost - a.totalCost
+            ),
           },
           bySector: Array.from(sectorAgg.values()).sort(
             (a, b) => b.totalValue - a.totalValue

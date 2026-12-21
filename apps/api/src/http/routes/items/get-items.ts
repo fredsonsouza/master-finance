@@ -20,6 +20,7 @@ export async function getItems(app: FastifyInstance) {
             search: z.string().optional(),
             categoryId: z.string().uuid().optional(),
             sectorId: z.string().uuid().optional(),
+            active: z.enum(['true', 'false', 'all']).default('all'),
             page: z.coerce.number().int().min(1).default(1),
             perPage: z.coerce.number().int().min(1).max(5000).default(20),
           }),
@@ -36,6 +37,7 @@ export async function getItems(app: FastifyInstance) {
                   minQuantity: z.number().int().nullable().optional(),
                   idealQuantity: z.number().int().nullable().optional(),
                   requiresExpiration: z.boolean().optional().default(false),
+                  active: z.boolean().optional().default(true),
                   categoryId: z.string().uuid().nullable().optional(),
                   sectorId: z.string().uuid().nullable().optional(),
                   createdAt: z.date(),
@@ -88,7 +90,8 @@ export async function getItems(app: FastifyInstance) {
           throw new UnauthorizedError()
         }
 
-        const { search, categoryId, sectorId, page, perPage } = request.query
+        const { search, categoryId, sectorId, active, page, perPage } =
+          request.query
 
         let items: any[] = []
         let totalCount = 0
@@ -97,6 +100,11 @@ export async function getItems(app: FastifyInstance) {
         const where = {
           categoryId: categoryId || undefined,
           sectorId: sectorId || undefined,
+          ...(active === 'true'
+            ? { active: true }
+            : active === 'false'
+              ? { active: false }
+              : {}),
           OR: search?.trim()
             ? [
                 {

@@ -18,6 +18,7 @@ import type {
   ItemBatchesResponse,
   PartnerSummary,
   StockBatchInfo,
+  StockDiscardReason,
   StockOperationKind,
   StockRequesterInternalUser,
   StockRequesterThirdParty,
@@ -34,6 +35,7 @@ import {
   Handshake,
   Loader2,
   Package,
+  PackageX,
   Percent,
   Plus,
   Search,
@@ -52,7 +54,12 @@ import {
   lookupBarcodeAction,
 } from './actions'
 
-type MovementMode = 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER' | 'ENTRY_MANUAL'
+type MovementMode =
+  | 'EXIT_INTERNAL'
+  | 'EXIT_SALE'
+  | 'TRANSFER'
+  | 'DISCARD'
+  | 'ENTRY_MANUAL'
 
 interface Props {
   items: Item[]
@@ -138,6 +145,8 @@ export function CreateStockMovementDialog({
   const [unitId, setUnitId] = useState(units[0]?.id || '')
   const [destinationUnitId, setDestinationUnitId] = useState(units[1]?.id || '')
   const [sectorId, setSectorId] = useState('')
+  const [discardReason, setDiscardReason] =
+    useState<StockDiscardReason>('EXPIRATION')
   const [notes, setNotes] = useState('')
   const [openReceiptAfter, setOpenReceiptAfter] = useState(true)
 
@@ -207,6 +216,7 @@ export function CreateStockMovementDialog({
   const isEntryMode = mode === 'ENTRY_MANUAL'
   const isSaleMode = mode === 'EXIT_SALE'
   const isTransferMode = mode === 'TRANSFER'
+  const isDiscardMode = mode === 'DISCARD'
   const txType: 'ENTRY' | 'EXIT' = isEntryMode ? 'ENTRY' : 'EXIT'
 
   const filteredItems = useMemo(() => {
@@ -563,7 +573,7 @@ export function CreateStockMovementDialog({
 
         const effectiveCost = unitCost > 0 ? unitCost : selectedBatch.unitCost
 
-        if (selectedBatch.expirationStatus === 'EXPIRED') {
+        if (!isDiscardMode && selectedBatch.expirationStatus === 'EXPIRED') {
           setPendingExpiredLine({
             batch: selectedBatch,
             quantity: qty,
@@ -585,7 +595,7 @@ export function CreateStockMovementDialog({
       }
 
       const validStock = (selectedVariant?.batches || [])
-        .filter((b) => b.expirationStatus !== 'EXPIRED')
+        .filter((b) => isDiscardMode || b.expirationStatus !== 'EXPIRED')
         .reduce(
           (sum, b) =>
             sum +
@@ -720,8 +730,12 @@ export function CreateStockMovementDialog({
       toast.error('Selecione a unidade.')
       return
     }
-    if (mode === 'EXIT_INTERNAL' && !sectorId) {
-      toast.error('Selecione o setor de destino para registrar a saída.')
+    if ((mode === 'EXIT_INTERNAL' || mode === 'DISCARD') && !sectorId) {
+      toast.error(
+        mode === 'DISCARD'
+          ? 'Selecione o setor de origem do descarte.'
+          : 'Selecione o setor de destino para registrar a saída.'
+      )
       return
     }
     if (isSaleMode && !partnerId) {
@@ -762,10 +776,12 @@ export function CreateStockMovementDialog({
     const res = await createStockMovementAction({
       type: txType,
       operationKind: mode as StockOperationKind,
+      discardReason: isDiscardMode ? discardReason : null,
       date: new Date(`${date}T12:00:00Z`).toISOString(),
       unitId,
       destinationUnitId: isTransferMode ? destinationUnitId : null,
-      sectorId: mode === 'EXIT_INTERNAL' ? sectorId : null,
+      sectorId:
+        mode === 'EXIT_INTERNAL' || mode === 'DISCARD' ? sectorId : null,
       partnerId: isSaleMode ? partnerId : null,
       requesterUserId,
       requesterThirdPartyId,
@@ -790,7 +806,7 @@ export function CreateStockMovementDialog({
 
     if (res.success && res.movementId && res.code) {
       toast.success(`Movimentação ${res.code} registrada com sucesso!`)
-      const shouldOpenReceipt = openReceiptAfter
+      const shouldOpenReceipt = openReceiptAfter && !isDiscardMode
       resetAll()
       setOpen(false)
       onCreated?.(res.movementId, res.code, shouldOpenReceipt)
@@ -890,6 +906,19 @@ export function CreateStockMovementDialog({
               <ArrowDownLeft className="h-3.5 w-3.5" />
               Entrada Manual
             </button>
+
+            <button
+              type="button"
+              onClick={() => handleModeSwitch('DISCARD')}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'DISCARD'
+                  ? 'bg-rose-700 text-white shadow-xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <PackageX className="h-3.5 w-3.5" />
+              Descarte
+            </button>
           </div>
         </DialogHeader>
 
@@ -925,9 +954,13 @@ export function CreateStockMovementDialog({
               </select>
             </div>
 
-            {mode === 'EXIT_INTERNAL' && (
+            {(mode === 'EXIT_INTERNAL' || mode === 'DISCARD') && (
               <div className="space-y-1">
-                <Label className="text-xs">Setor de Destino *</Label>
+                <Label className="text-xs">
+                  {isDiscardMode
+                    ? 'Setor / Origem do Descarte *'
+                    : 'Setor de Destino *'}
+                </Label>
                 <select
                   value={sectorId}
                   onChange={(e) => setSectorId(e.target.value)}
@@ -939,6 +972,26 @@ export function CreateStockMovementDialog({
                       {s.name}
                     </option>
                   ))}
+                </select>
+              </div>
+            )}
+
+            {isDiscardMode && (
+              <div className="space-y-1">
+                <Label className="text-xs text-rose-700 dark:text-rose-400 font-semibold">
+                  Justificativa do Descarte *
+                </Label>
+                <select
+                  value={discardReason}
+                  onChange={(e) =>
+                    setDiscardReason(e.target.value as StockDiscardReason)
+                  }
+                  className="h-9 w-full rounded-md border border-rose-500/40 bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
+                >
+                  <option value="EXPIRATION">Vencimento</option>
+                  <option value="DAMAGE">Avaria / Quebra</option>
+                  <option value="CONTAMINATION">Contaminação</option>
+                  <option value="OTHER">Outro (detalhar em obs.)</option>
                 </select>
               </div>
             )}
@@ -1743,15 +1796,22 @@ export function CreateStockMovementDialog({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-outline/15 bg-surface shrink-0">
-          <label className="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">
-            <input
-              type="checkbox"
-              checked={openReceiptAfter}
-              onChange={(e) => setOpenReceiptAfter(e.target.checked)}
-              className="h-4 w-4 accent-primary cursor-pointer"
-            />
-            Abrir comprovante de entrega (80mm / A4) imediatamente ao salvar
-          </label>
+          {!isDiscardMode ? (
+            <label className="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">
+              <input
+                type="checkbox"
+                checked={openReceiptAfter}
+                onChange={(e) => setOpenReceiptAfter(e.target.checked)}
+                className="h-4 w-4 accent-primary cursor-pointer"
+              />
+              Abrir comprovante de entrega (80mm / A4) imediatamente ao salvar
+            </label>
+          ) : (
+            <span className="text-xs text-on-surface-variant">
+              Registro interno de descarte (disponível em Relatórios, sem recibo
+              impresso).
+            </span>
+          )}
 
           <div className="flex items-center gap-2">
             <Button
@@ -1783,7 +1843,9 @@ export function CreateStockMovementDialog({
                       ? 'Venda'
                       : mode === 'TRANSFER'
                         ? 'Transferência'
-                        : 'Saída'}{' '}
+                        : mode === 'DISCARD'
+                          ? 'Descarte'
+                          : 'Saída'}{' '}
                   ({lines.length})
                 </>
               )}

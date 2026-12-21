@@ -85,6 +85,7 @@ describe('Get Item Unit Test', () => {
         description: null,
         value: 0,
         quantity: 0,
+        active: true,
         sectorId: null,
         createdAt: date.toISOString(),
         updatedAt: date.toISOString(),

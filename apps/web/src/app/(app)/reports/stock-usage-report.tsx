@@ -37,10 +37,30 @@ function formatDateBr(iso: string | null) {
   return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' })
 }
 
-function opLabel(kind: string) {
+function opLabel(kind: string, discardReason?: string | null) {
   if (kind === 'EXIT_SALE') return 'Venda/Conveniado'
   if (kind === 'TRANSFER') return 'Transferência'
+  if (kind === 'DISCARD') {
+    const r =
+      discardReason === 'EXPIRATION'
+        ? 'Vencimento'
+        : discardReason === 'DAMAGE'
+          ? 'Avaria'
+          : discardReason === 'CONTAMINATION'
+            ? 'Contaminação'
+            : discardReason === 'OTHER'
+              ? 'Outro'
+              : null
+    return r ? `Descarte (${r})` : 'Descarte'
+  }
   return 'Uso Interno'
+}
+
+function discardReasonLabel(reason: string) {
+  if (reason === 'EXPIRATION') return 'Vencimento'
+  if (reason === 'DAMAGE') return 'Avaria'
+  if (reason === 'CONTAMINATION') return 'Contaminação'
+  return 'Outro'
 }
 
 export function StockUsageReport({
@@ -58,8 +78,9 @@ export function StockUsageReport({
   const [categoryId, setCategoryId] = useState('')
   const [itemId, setItemId] = useState('')
   const [operationKind, setOperationKind] = useState<
-    'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER'
+    'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER' | 'DISCARD'
   >('ALL')
+  const [includeInactive, setIncludeInactive] = useState(false)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -69,8 +90,18 @@ export function StockUsageReport({
     documentTitle: `Relatorio_Uso_Estoque_${new Date().toISOString().slice(0, 10)}`,
   })
 
-  async function runFilter() {
+  async function runFilter(
+    overrideKind?:
+      | 'ALL'
+      | 'EXIT_INTERNAL'
+      | 'EXIT_SALE'
+      | 'TRANSFER'
+      | 'DISCARD',
+    overrideInactive?: boolean
+  ) {
     setLoading(true)
+    const nextKind = overrideKind ?? operationKind
+    const nextInactive = overrideInactive ?? includeInactive
     const res = await fetchStockUsageReportAction({
       startDate: startDate || undefined,
       endDate: endDate || undefined,
@@ -78,7 +109,8 @@ export function StockUsageReport({
       sectorId: sectorId || undefined,
       categoryId: categoryId || undefined,
       itemId: itemId || undefined,
-      operationKind,
+      operationKind: nextKind,
+      includeInactive: nextInactive,
       search: search.trim() || undefined,
     })
     setLoading(false)
@@ -113,7 +145,7 @@ export function StockUsageReport({
     const rows = data.lines.map((l) => [
       formatDateBr(l.date),
       l.movementCode || '',
-      opLabel(l.operationKind),
+      opLabel(l.operationKind, l.discardReason),
       l.unitName,
       l.sectorName,
       l.partnerName || '',
@@ -205,14 +237,16 @@ export function StockUsageReport({
                       | 'EXIT_INTERNAL'
                       | 'EXIT_SALE'
                       | 'TRANSFER'
+                      | 'DISCARD'
                   )
                 }
                 className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
               >
-                <option value="ALL">Todas as Saídas</option>
+                <option value="ALL">Consumo / Vendas / Transf.</option>
                 <option value="EXIT_INTERNAL">Uso Interno</option>
                 <option value="EXIT_SALE">Venda / Conveniado</option>
                 <option value="TRANSFER">Transferência</option>
+                <option value="DISCARD">Descartes / Perdas</option>
               </select>
             </div>
 
@@ -286,20 +320,35 @@ export function StockUsageReport({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline/10">
-            <Button
-              type="button"
-              size="sm"
-              onClick={runFilter}
-              disabled={loading}
-              className="h-9 gap-1.5 text-xs cursor-pointer"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4" />
-              )}
-              Gerar Relatório de Uso
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => runFilter()}
+                disabled={loading}
+                className="h-9 gap-1.5 text-xs cursor-pointer"
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                Gerar Relatório de Uso
+              </Button>
+              <label className="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeInactive}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                    setIncludeInactive(next)
+                    runFilter(operationKind, next)
+                  }}
+                  className="h-4 w-4 accent-primary cursor-pointer"
+                />
+                Incluir itens inativos
+              </label>
+            </div>
 
             <div className="flex items-center gap-2">
               <Button
@@ -384,6 +433,56 @@ export function StockUsageReport({
             </CardContent>
           </Card>
         </div>
+
+        {/* Dedicated Discard / Loss Summary (excluded from regular demand/consumption) */}
+        {data.discardSummary && data.discardSummary.totalQuantity > 0 && (
+          <Card className="border-rose-500/30 bg-rose-500/5">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-rose-700 dark:text-rose-400">
+                  Descartes / Perdas no Período (separados do consumo)
+                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface">
+                  <span>
+                    <strong>{data.discardSummary.totalQuantity}</strong> un. em{' '}
+                    <strong>{data.discardSummary.totalLines}</strong>{' '}
+                    lançamento(s)
+                  </span>
+                  <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                    Custo perdido: {formatBRL(data.discardSummary.totalCost)}
+                  </span>
+                </div>
+                {data.discardSummary.byReason.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {data.discardSummary.byReason.map((r) => (
+                      <span
+                        key={r.reason}
+                        className="inline-flex items-center rounded-full border border-rose-500/30 bg-surface px-2 py-0.5 text-[11px] font-medium text-on-surface"
+                      >
+                        {discardReasonLabel(r.reason)}: {r.quantity} un. (
+                        {formatBRL(r.totalCost)})
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {operationKind !== 'DISCARD' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setOperationKind('DISCARD')
+                    runFilter('DISCARD')
+                  }}
+                  className="shrink-0 h-8 text-xs border-rose-500/40 text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                >
+                  Ver detalhes dos descartes
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Aggregations */}
         {(data.bySector.length > 0 || data.byCategory.length > 0) && (

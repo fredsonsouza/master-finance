@@ -12,6 +12,7 @@ interface UpdateItemRequest {
   minQuantity?: number | null
   idealQuantity?: number | null
   requiresExpiration?: boolean
+  active?: boolean
 }
 
 export async function updateItem(token: string, data: UpdateItemRequest) {

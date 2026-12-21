@@ -29,6 +29,14 @@ enum StockOperationKind {
   EXIT_INTERNAL
   EXIT_SALE
   TRANSFER
+  DISCARD
+}
+
+enum StockDiscardReason {
+  EXPIRATION
+  DAMAGE
+  CONTAMINATION
+  OTHER
 }
 
 enum StockReceiptStatus {
@@ -197,6 +205,7 @@ model Item {
   minQuantity        Int?
   idealQuantity      Int?
   requiresExpiration Boolean @default(false)
+  active             Boolean @default(true)
 
   categoryId String?
   category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -211,6 +220,7 @@ model Item {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([active])
   @@map("items")
 }
 
@@ -399,6 +409,8 @@ model StockMovement {
   receivedAt       DateTime?
   receivedByUserId String?
   receivedByUser   User?              @relation("StockMovementReceiver", fields: [receivedByUserId], references: [id], onDelete: SetNull)
+
+  discardReason StockDiscardReason?
 
   notes String?
 
@@ -1030,6 +1042,8 @@ model SefazInboxDocument {
   inboxStatus         SefazInboxStatus         @default(PENDING_XML)
 
   xmlContent String? @db.Text
+
+  notes String? @db.Text
 
   discardReason     String?
   discardedByUserId String?

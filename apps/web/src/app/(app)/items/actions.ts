@@ -42,6 +42,7 @@ export async function fetchItemsAction(params?: {
   search?: string | null
   categoryId?: string | null
   sectorId?: string | null
+  active?: 'true' | 'false' | 'all'
   page?: number
   perPage?: number
 }) {
@@ -160,6 +161,9 @@ export async function updateItemAction(data: FormData) {
   const rawMinQty = (data.get('minQuantity') as string | null)?.trim()
   const rawIdealQty = (data.get('idealQuantity') as string | null)?.trim()
   const requiresExpiration = data.get('requiresExpiration') === 'true'
+  const rawActive = data.get('active') as string | null
+  const active =
+    rawActive === 'true' ? true : rawActive === 'false' ? false : undefined
 
   try {
     await updateItem(token, {
@@ -182,6 +186,7 @@ export async function updateItemAction(data: FormData) {
           ? null
           : Number(rawIdealQty),
       requiresExpiration,
+      ...(active !== undefined ? { active } : {}),
     })
 
     revalidatePath('/items')
@@ -192,6 +197,28 @@ export async function updateItemAction(data: FormData) {
     const errorMessage = await extractErrorMessage(
       err,
       'Erro ao atualizar item no catálogo.'
+    )
+    return { success: false, message: errorMessage }
+  }
+}
+
+export async function toggleItemActiveAction(id: string, active: boolean) {
+  const { token } = await auth()
+  if (!token) {
+    return { success: false, message: 'Não autenticado' }
+  }
+
+  try {
+    await updateItem(token, { id, active })
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    revalidatePath('/reports')
+    revalidatePath('/stock-audit')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao alterar status do item.'
     )
     return { success: false, message: errorMessage }
   }

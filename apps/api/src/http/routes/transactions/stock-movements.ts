@@ -61,6 +61,13 @@ const movementLineResponseSchema = z.object({
     .nullable(),
 })
 
+const stockDiscardReasonSchema = z.enum([
+  'EXPIRATION',
+  'DAMAGE',
+  'CONTAMINATION',
+  'OTHER',
+])
+
 const movementResponseSchema = z.object({
   id: z.string().uuid(),
   code: z.string(),
@@ -71,7 +78,9 @@ const movementResponseSchema = z.object({
     'EXIT_INTERNAL',
     'EXIT_SALE',
     'TRANSFER',
+    'DISCARD',
   ]),
+  discardReason: stockDiscardReasonSchema.nullable(),
   date: z.date(),
   month: z.string(),
   unit: z.object({
@@ -167,6 +176,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                 'EXIT_INTERNAL',
                 'EXIT_SALE',
                 'TRANSFER',
+                'DISCARD',
               ])
               .optional(),
             receiptStatus: z.enum(['PENDING', 'CONFIRMED']).optional(),
@@ -385,6 +395,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             code: m.code,
             type: m.type,
             operationKind: m.operationKind,
+            discardReason: m.discardReason ?? null,
             date: m.date,
             month: m.month,
             unit: m.unit,
@@ -447,8 +458,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                 'EXIT_INTERNAL',
                 'EXIT_SALE',
                 'TRANSFER',
+                'DISCARD',
               ])
               .optional(),
+            discardReason: stockDiscardReasonSchema.nullable().optional(),
             date: z.coerce.date(),
             unitId: z.string().uuid(),
             destinationUnitId: z.string().uuid().nullable().optional(),
@@ -513,6 +526,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         const {
           type,
           operationKind,
+          discardReason,
           date,
           unitId,
           destinationUnitId,
@@ -541,6 +555,14 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
 
         const resolvedOperationKind =
           operationKind ?? (type === 'ENTRY' ? 'ENTRY_MANUAL' : 'EXIT_INTERNAL')
+        const isDiscard = resolvedOperationKind === 'DISCARD'
+        const effectiveType: 'ENTRY' | 'EXIT' = isDiscard ? 'EXIT' : type
+
+        if (isDiscard && !discardReason) {
+          throw new BadRequestError(
+            'Selecione o motivo/justificativa do descarte.'
+          )
+        }
 
         if (resolvedOperationKind === 'TRANSFER') {
           if (!destinationUnitId) {
@@ -584,7 +606,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
         const batchId = randomUUID()
         const year = date.getUTCFullYear()
         const monthString = `${year}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
-        const prefix = getMovementCodePrefix(type, resolvedOperationKind)
+        const prefix = getMovementCodePrefix(
+          effectiveType,
+          resolvedOperationKind
+        )
         const now = new Date()
 
         const result = await prisma.$transaction(async (tx) => {
@@ -695,8 +720,9 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
           const movement = await tx.stockMovement.create({
             data: {
               code,
-              type,
+              type: effectiveType,
               operationKind: resolvedOperationKind,
+              discardReason: isDiscard ? (discardReason ?? null) : null,
               date,
               month: monthString,
               unitId,
@@ -708,7 +734,10 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
               requesterUserId: requesterUserId || null,
               requesterThirdPartyId: requesterThirdPartyId || null,
               requesterName: resolvedRequesterName,
-              receiptStatus: type === 'ENTRY' ? 'CONFIRMED' : 'PENDING',
+              receiptStatus:
+                effectiveType === 'ENTRY' || isDiscard
+                  ? 'CONFIRMED'
+                  : 'PENDING',
               notes: notes?.trim() || null,
             },
           })
@@ -819,6 +848,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                   now
                 )
                 if (
+                  !isDiscard &&
                   expInfo.status === 'EXPIRED' &&
                   !line.expiredOverrideConfirmed
                 ) {
@@ -918,13 +948,14 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
                   },
                 })
                 const orderedBatches = sortBatchesFefo(rawBatches)
-                const eligibleBatches = line.expiredOverrideConfirmed
-                  ? orderedBatches
-                  : orderedBatches.filter(
-                      (b) =>
-                        getBatchExpirationInfo(b.expirationDate, now).status !==
-                        'EXPIRED'
-                    )
+                const eligibleBatches =
+                  isDiscard || line.expiredOverrideConfirmed
+                    ? orderedBatches
+                    : orderedBatches.filter(
+                        (b) =>
+                          getBatchExpirationInfo(b.expirationDate, now)
+                            .status !== 'EXPIRED'
+                      )
 
                 const available = eligibleBatches.reduce(
                   (sum, b) => sum + b.currentQuantity,
@@ -1052,7 +1083,7 @@ export async function stockMovementsRoutes(app: FastifyInstance) {
             action: 'CREATE',
             resource: 'STOCK_MOVEMENT',
             resourceId: movement.id,
-            details: `Registrou ${code} (${type === 'ENTRY' ? 'ENTRADA' : 'SAÍDA'}) na unidade ${unit.name} (Setor: ${sectorName}${resolvedRequesterName ? `, Solicitante: ${resolvedRequesterName}` : ''}): ${summaryParts.join(', ')}`,
+            details: `Registrou ${code} (${isDiscard ? `DESCARTE • ${discardReason}` : effectiveType === 'ENTRY' ? 'ENTRADA' : 'SAÍDA'}) na unidade ${unit.name} (Setor: ${sectorName}${resolvedRequesterName ? `, ${isDiscard ? 'Responsável do repasse' : 'Solicitante'}: ${resolvedRequesterName}` : ''}): ${summaryParts.join(', ')}`,
             tx,
           })
 

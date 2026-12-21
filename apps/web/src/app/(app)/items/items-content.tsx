@@ -15,13 +15,14 @@ import {
   Handshake,
   Loader2,
   Package,
+  Power,
   Search,
   Tag,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { fetchItemsAction } from './actions'
+import { fetchItemsAction, toggleItemActiveAction } from './actions'
 import { ItemVariantsLotsDialog } from './item-variants-lots-dialog'
 import { PartnersPanel } from './partners-panel'
 import { SuppliersPanel } from './suppliers-panel'
@@ -56,12 +57,15 @@ export function ItemsContent({
   const [searchInput, setSearchInput] = useState('')
   const [activeSearch, setActiveSearch] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
+  const [showInactive, setShowInactive] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
   async function loadPage(
     page: number,
     search = activeSearch,
-    categoryId = selectedCategoryId
+    categoryId = selectedCategoryId,
+    includeInactive = showInactive
   ) {
     setIsLoading(true)
     const res = await fetchItemsAction({
@@ -69,6 +73,7 @@ export function ItemsContent({
       perPage: pagination.perPage || 20,
       search: search || undefined,
       categoryId: categoryId || undefined,
+      active: includeInactive ? 'all' : 'true',
     })
 
     if (res.success && res.data) {
@@ -78,6 +83,23 @@ export function ItemsContent({
       toast.error(res.message || 'Erro ao carregar itens do catálogo.')
     }
     setIsLoading(false)
+  }
+
+  async function handleToggleActive(item: Item) {
+    const nextActive = item.active === false
+    setTogglingId(item.id)
+    const res = await toggleItemActiveAction(item.id, nextActive)
+    setTogglingId(null)
+    if (res.success) {
+      toast.success(
+        nextActive
+          ? `Item "${item.name}" reativado com sucesso.`
+          : `Item "${item.name}" desativado com sucesso.`
+      )
+      await loadPage(pagination.page)
+    } else {
+      toast.error(res.message || 'Erro ao alterar status do item.')
+    }
   }
 
   async function handleSearchSubmit(e: React.FormEvent) {
@@ -95,7 +117,7 @@ export function ItemsContent({
     setSearchInput('')
     setActiveSearch('')
     setSelectedCategoryId('')
-    await loadPage(1, '', '')
+    await loadPage(1, '', '', showInactive)
   }
 
   return (
@@ -195,6 +217,20 @@ export function ItemsContent({
                     ))}
                   </select>
                 </div>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-on-surface-variant cursor-pointer shrink-0 whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={showInactive}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                      setShowInactive(next)
+                      loadPage(1, activeSearch, selectedCategoryId, next)
+                    }}
+                    className="h-4 w-4 accent-primary cursor-pointer"
+                  />
+                  Mostrar inativos
+                </label>
 
                 {/* Action Buttons */}
                 <div className="flex items-center gap-2">
@@ -304,13 +340,20 @@ export function ItemsContent({
                           return (
                             <tr
                               key={item.id}
-                              className="hover:bg-surface-container-lowest transition-colors"
+                              className={`hover:bg-surface-container-lowest transition-colors ${
+                                item.active === false ? 'opacity-60' : ''
+                              }`}
                             >
                               <td className="px-5 py-3.5">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-semibold text-on-surface">
                                     {item.name}
                                   </span>
+                                  {item.active === false && (
+                                    <span className="inline-flex items-center rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold">
+                                      Inativo
+                                    </span>
+                                  )}
                                   {item.requiresExpiration && (
                                     <span
                                       className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold"
@@ -388,13 +431,38 @@ export function ItemsContent({
                                     onChanged={() => loadPage(pagination.page)}
                                   />
                                   {canManage && (
-                                    <UpdateItemDialog
-                                      item={item}
-                                      categories={categories}
-                                      onUpdated={() =>
-                                        loadPage(pagination.page)
-                                      }
-                                    />
+                                    <>
+                                      <UpdateItemDialog
+                                        item={item}
+                                        categories={categories}
+                                        onUpdated={() =>
+                                          loadPage(pagination.page)
+                                        }
+                                      />
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={togglingId === item.id}
+                                        onClick={() => handleToggleActive(item)}
+                                        className={`h-8 w-8 cursor-pointer ${
+                                          item.active === false
+                                            ? 'text-emerald-600 hover:bg-emerald-500/10'
+                                            : 'text-on-surface-variant hover:text-rose-600 hover:bg-rose-500/10'
+                                        }`}
+                                        title={
+                                          item.active === false
+                                            ? 'Reativar item'
+                                            : 'Desativar item'
+                                        }
+                                      >
+                                        {togglingId === item.id ? (
+                                          <Loader2 className="h-4 w-4 animate-spin" />
+                                        ) : (
+                                          <Power className="h-4 w-4" />
+                                        )}
+                                      </Button>
+                                    </>
                                   )}
                                 </div>
                               </td>

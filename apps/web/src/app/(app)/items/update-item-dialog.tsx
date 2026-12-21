@@ -51,6 +51,7 @@ export function UpdateItemDialog({
   const [requiresExpiration, setRequiresExpiration] = useState(
     Boolean(item.requiresExpiration)
   )
+  const [isActive, setIsActive] = useState(item.active !== false)
 
   const [valueMask, setValueMask] = useState(
     item.value > 0
@@ -65,6 +66,7 @@ export function UpdateItemDialog({
     setSelectedCategoryId(item.categoryId || '')
     setUnitOfMeasure(item.unitOfMeasure || 'UN')
     setRequiresExpiration(Boolean(item.requiresExpiration))
+    setIsActive(item.active !== false)
     setValueMask(
       item.value > 0
         ? new Intl.NumberFormat('pt-BR', {
@@ -84,6 +86,7 @@ export function UpdateItemDialog({
       formData.set('value', valueMask)
       formData.set('unitOfMeasure', unitOfMeasure)
       formData.set('requiresExpiration', requiresExpiration ? 'true' : 'false')
+      formData.set('active', isActive ? 'true' : 'false')
       const result = await updateItemAction(formData)
       if (result.success) {
         toast.success('Item atualizado com sucesso!')
@@ -326,6 +329,25 @@ export function UpdateItemDialog({
                 type="checkbox"
                 checked={requiresExpiration}
                 onChange={(e) => setRequiresExpiration(e.target.checked)}
+                className="h-4 w-4 accent-primary cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-md border border-outline/20 px-3.5 py-2.5 bg-surface-container-lowest">
+              <div>
+                <p className="text-xs font-semibold text-on-surface">
+                  Item Ativo no Catálogo e Relatórios
+                </p>
+                <p className="text-[11px] text-on-surface-variant">
+                  Itens inativos ficam ocultos por padrão em relatórios e
+                  alertas de estoque.
+                </p>
+              </div>
+              <input
+                id="itemActive"
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
                 className="h-4 w-4 accent-primary cursor-pointer"
               />
             </div>

@@ -44,7 +44,7 @@ export default async function ItemsPage() {
   try {
     const [itemsRes, categoriesRes, unitsRes, suppliersRes, partnersRes] =
       await Promise.all([
-        getItems(token, { page: 1, perPage: 20 }).catch(() => ({
+        getItems(token, { page: 1, perPage: 20, active: 'true' }).catch(() => ({
           items: [],
           pagination: { page: 1, perPage: 20, totalCount: 0, totalPages: 1 },
         })),

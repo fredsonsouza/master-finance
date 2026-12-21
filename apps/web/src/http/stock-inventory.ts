@@ -276,6 +276,13 @@ export type StockOperationKind =
   | 'EXIT_INTERNAL'
   | 'EXIT_SALE'
   | 'TRANSFER'
+  | 'DISCARD'
+
+export type StockDiscardReason =
+  | 'EXPIRATION'
+  | 'DAMAGE'
+  | 'CONTAMINATION'
+  | 'OTHER'
 
 export type StockReceiptStatus = 'PENDING' | 'CONFIRMED'
 
@@ -314,6 +321,7 @@ export interface StockMovement {
   code: string
   type: 'ENTRY' | 'EXIT'
   operationKind: StockOperationKind
+  discardReason?: StockDiscardReason | null
   date: string
   month: string
   unit: {
@@ -715,6 +723,7 @@ export async function getStockMovements(
 export interface CreateStockMovementPayload {
   type: 'ENTRY' | 'EXIT'
   operationKind?: StockOperationKind
+  discardReason?: StockDiscardReason | null
   date: string
   unitId: string
   destinationUnitId?: string | null
@@ -874,6 +883,12 @@ export interface StockUsageReportResponse {
     totalCost: number
     totalValue: number
   }
+  discardSummary?: {
+    totalLines: number
+    totalQuantity: number
+    totalCost: number
+    byReason: { reason: string; quantity: number; totalCost: number }[]
+  }
   bySector: { name: string; quantity: number; totalValue: number }[]
   byCategory: { name: string; quantity: number; totalValue: number }[]
   lines: {
@@ -881,6 +896,7 @@ export interface StockUsageReportResponse {
     date: string
     movementCode: string | null
     operationKind: string
+    discardReason?: string | null
     unitName: string
     destinationUnitName: string | null
     sectorName: string
@@ -1023,7 +1039,13 @@ export async function getStockUsageReport(
     categoryId?: string | null
     itemId?: string | null
     partnerId?: string | null
-    operationKind?: 'ALL' | 'EXIT_INTERNAL' | 'EXIT_SALE' | 'TRANSFER'
+    operationKind?:
+      | 'ALL'
+      | 'EXIT_INTERNAL'
+      | 'EXIT_SALE'
+      | 'TRANSFER'
+      | 'DISCARD'
+    includeInactive?: boolean
     search?: string | null
   }
 ) {
@@ -1036,6 +1058,9 @@ export async function getStockUsageReport(
   if (params?.itemId) searchParams.itemId = params.itemId
   if (params?.partnerId) searchParams.partnerId = params.partnerId
   if (params?.operationKind) searchParams.operationKind = params.operationKind
+  if (params?.includeInactive !== undefined) {
+    searchParams.includeInactive = params.includeInactive ? 'true' : 'false'
+  }
   if (params?.search) searchParams.search = params.search
 
   return api
