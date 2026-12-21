@@ -38,6 +38,7 @@ export async function getItems(app: FastifyInstance) {
                   idealQuantity: z.number().int().nullable().optional(),
                   requiresExpiration: z.boolean().optional().default(false),
                   active: z.boolean().optional().default(true),
+                  isKit: z.boolean().optional().default(false),
                   categoryId: z.string().uuid().nullable().optional(),
                   sectorId: z.string().uuid().nullable().optional(),
                   createdAt: z.date(),

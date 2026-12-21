@@ -2,7 +2,25 @@
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  ColumnConfigPopover,
+  type ColumnDefinition,
+  useColumnConfig,
+} from '@/components/ui/column-config-popover'
 import { Input } from '@/components/ui/input'
+
+const USAGE_COLUMNS: ColumnDefinition[] = [
+  { id: 'date', label: 'Data / Cód.', required: true },
+  { id: 'unitSector', label: 'Unidade / Setor' },
+  { id: 'product', label: 'Produto / Marca' },
+  { id: 'batch', label: 'Lote' },
+  { id: 'requester', label: 'Solicitante' },
+  { id: 'quantity', label: 'Qtd' },
+  { id: 'unitCost', label: 'Custo Unit.', defaultVisible: false },
+  { id: 'totalCost', label: 'Custo Total', defaultVisible: false },
+  { id: 'unitValue', label: 'Unit.' },
+  { id: 'totalValue', label: 'Total' },
+]
 import type { Category } from '@/http/get-categories'
 import type { Item } from '@/http/get-items'
 import type { Sector } from '@/http/get-sectors'
@@ -83,6 +101,7 @@ export function StockUsageReport({
   const [includeInactive, setIncludeInactive] = useState(false)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
+  const colConfig = useColumnConfig('stock:usage-report-cols:v1', USAGE_COLUMNS)
 
   const printRef = useRef<HTMLDivElement>(null)
   const handlePrint = useReactToPrint({
@@ -543,10 +562,19 @@ export function StockUsageReport({
 
         {/* Full Detailed Lines Table */}
         <Card className="border-surface-container shadow-sm">
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold text-primary">
               Listagem Completa de Saídas ({data.lines.length})
             </CardTitle>
+            <div className="print:hidden">
+              <ColumnConfigPopover
+                orderedColumns={colConfig.orderedColumns}
+                visibleMap={colConfig.visibleMap}
+                onToggle={colConfig.toggleColumn}
+                onMove={colConfig.moveColumn}
+                onReset={colConfig.resetColumns}
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {data.lines.length === 0 ? (
@@ -558,64 +586,134 @@ export function StockUsageReport({
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-surface-container-highest text-on-surface uppercase print:bg-zinc-100">
                     <tr>
-                      <th className="px-2.5 py-2 font-semibold">Data / Cód.</th>
-                      <th className="px-2.5 py-2 font-semibold">
-                        Unidade / Setor
-                      </th>
-                      <th className="px-2.5 py-2 font-semibold">
-                        Produto / Marca
-                      </th>
-                      <th className="px-2.5 py-2 font-semibold">Lote</th>
-                      <th className="px-2.5 py-2 font-semibold">Solicitante</th>
-                      <th className="px-2.5 py-2 text-right font-semibold">
-                        Qtd
-                      </th>
-                      <th className="px-2.5 py-2 text-right font-semibold">
-                        Unit.
-                      </th>
-                      <th className="px-2.5 py-2 text-right font-semibold">
-                        Total
-                      </th>
+                      {colConfig.visibleColumns.map((col) => (
+                        <th
+                          key={col.id}
+                          className={`px-2.5 py-2 font-semibold ${
+                            col.id === 'quantity' ||
+                            col.id === 'unitCost' ||
+                            col.id === 'totalCost' ||
+                            col.id === 'unitValue' ||
+                            col.id === 'totalValue'
+                              ? 'text-right'
+                              : ''
+                          }`}
+                        >
+                          {col.label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-container print:divide-zinc-200">
                     {data.lines.map((l) => (
                       <tr key={l.id}>
-                        <td className="px-2.5 py-2 whitespace-nowrap">
-                          <div>{formatDateBr(l.date)}</div>
-                          <div className="font-mono text-[10px] text-primary">
-                            {l.movementCode || 'Legado'}
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-2">
-                          <div className="font-medium">{l.sectorName}</div>
-                          <div className="text-[10px] text-on-surface-variant">
-                            {l.unitName}
-                            {l.partnerName ? ` • ${l.partnerName}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-2">
-                          <div className="font-semibold">{l.itemName}</div>
-                          <div className="text-[10px] text-on-surface-variant">
-                            {l.brandName}
-                            {l.categoryName ? ` • ${l.categoryName}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-2 font-mono">
-                          {l.batchNumber || '—'}
-                        </td>
-                        <td className="px-2.5 py-2 text-on-surface-variant">
-                          {l.requesterName || '—'}
-                        </td>
-                        <td className="px-2.5 py-2 text-right font-bold whitespace-nowrap">
-                          {l.quantity} {l.unitOfMeasure}
-                        </td>
-                        <td className="px-2.5 py-2 text-right whitespace-nowrap">
-                          {formatBRL(l.unitValue)}
-                        </td>
-                        <td className="px-2.5 py-2 text-right font-bold whitespace-nowrap">
-                          {formatBRL(l.totalValue)}
-                        </td>
+                        {colConfig.visibleColumns.map((col) => {
+                          switch (col.id) {
+                            case 'date':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 whitespace-nowrap"
+                                >
+                                  <div>{formatDateBr(l.date)}</div>
+                                  <div className="font-mono text-[10px] text-primary">
+                                    {l.movementCode || 'Legado'}
+                                  </div>
+                                </td>
+                              )
+                            case 'unitSector':
+                              return (
+                                <td key={col.id} className="px-2.5 py-2">
+                                  <div className="font-medium">
+                                    {l.sectorName}
+                                  </div>
+                                  <div className="text-[10px] text-on-surface-variant">
+                                    {l.unitName}
+                                    {l.partnerName ? ` • ${l.partnerName}` : ''}
+                                  </div>
+                                </td>
+                              )
+                            case 'product':
+                              return (
+                                <td key={col.id} className="px-2.5 py-2">
+                                  <div className="font-semibold">
+                                    {l.itemName}
+                                  </div>
+                                  <div className="text-[10px] text-on-surface-variant">
+                                    {l.brandName}
+                                    {l.categoryName
+                                      ? ` • ${l.categoryName}`
+                                      : ''}
+                                  </div>
+                                </td>
+                              )
+                            case 'batch':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 font-mono"
+                                >
+                                  {l.batchNumber || '—'}
+                                </td>
+                              )
+                            case 'requester':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-on-surface-variant"
+                                >
+                                  {l.requesterName || '—'}
+                                </td>
+                              )
+                            case 'quantity':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-right font-bold whitespace-nowrap"
+                                >
+                                  {l.quantity} {l.unitOfMeasure}
+                                </td>
+                              )
+                            case 'unitCost':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-right whitespace-nowrap text-on-surface-variant"
+                                >
+                                  {formatBRL(l.unitCost)}
+                                </td>
+                              )
+                            case 'totalCost':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-right font-semibold whitespace-nowrap"
+                                >
+                                  {formatBRL(l.totalCost)}
+                                </td>
+                              )
+                            case 'unitValue':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-right whitespace-nowrap"
+                                >
+                                  {formatBRL(l.unitValue)}
+                                </td>
+                              )
+                            case 'totalValue':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-2.5 py-2 text-right font-bold whitespace-nowrap"
+                                >
+                                  {formatBRL(l.totalValue)}
+                                </td>
+                              )
+                            default:
+                              return null
+                          }
+                        })}
                       </tr>
                     ))}
                   </tbody>

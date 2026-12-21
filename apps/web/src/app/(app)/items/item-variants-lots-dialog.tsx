@@ -41,13 +41,15 @@ import {
   updateItemVariantAction,
 } from './actions'
 import { ItemHistoryPanel } from './item-history-panel'
+import { ItemKitPanel } from './item-kit-panel'
 
 interface Props {
   item: Item
+  allItems?: Item[]
   units: Unit[]
   canManage: boolean
   onChanged?: () => void
-  initialTab?: 'variants' | 'lots' | 'history'
+  initialTab?: 'variants' | 'lots' | 'history' | 'kit'
   triggerVariant?: 'default' | 'history-icon'
 }
 
@@ -103,6 +105,7 @@ function renderExpirationPill(
 
 export function ItemVariantsLotsDialog({
   item,
+  allItems = [],
   units,
   canManage,
   onChanged,
@@ -110,9 +113,9 @@ export function ItemVariantsLotsDialog({
   triggerVariant = 'default',
 }: Props) {
   const [open, setOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'variants' | 'lots' | 'history'>(
-    initialTab
-  )
+  const [activeTab, setActiveTab] = useState<
+    'variants' | 'lots' | 'history' | 'kit'
+  >(initialTab)
   const [selectedUnitId, setSelectedUnitId] = useState('')
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -323,6 +326,17 @@ export function ItemVariantsLotsDialog({
             >
               Transações
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('kit')}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'kit'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Kit / Combo{item.isKit ? ' • Ativo' : ''}
+            </button>
           </div>
         </DialogHeader>
 
@@ -361,7 +375,14 @@ export function ItemVariantsLotsDialog({
             )}
           </div>
 
-          {activeTab === 'history' ? (
+          {activeTab === 'kit' ? (
+            <ItemKitPanel
+              item={item}
+              allItems={allItems}
+              canManage={canManage}
+              onSaved={() => onChanged?.()}
+            />
+          ) : activeTab === 'history' ? (
             <ItemHistoryPanel
               itemId={item.id}
               itemName={item.name}

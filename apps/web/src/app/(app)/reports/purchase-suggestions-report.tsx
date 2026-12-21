@@ -2,7 +2,24 @@
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import {
+  ColumnConfigPopover,
+  type ColumnDefinition,
+  useColumnConfig,
+} from '@/components/ui/column-config-popover'
 import { Input } from '@/components/ui/input'
+
+const PURCHASE_COLUMNS: ColumnDefinition[] = [
+  { id: 'item', label: 'Item / Fornec.', required: true },
+  { id: 'currentStock', label: 'Estoque' },
+  { id: 'minIdeal', label: 'Mín / Ideal' },
+  { id: 'demand', label: 'Demanda (Saídas)' },
+  { id: 'discarded', label: 'Descartado' },
+  { id: 'suggested', label: 'Sugerido' },
+  { id: 'orderQty', label: 'Qtd. Orçam.' },
+  { id: 'unitCost', label: 'Últ. Custo' },
+  { id: 'estimatedTotal', label: 'Est. Total' },
+]
 import type { Category } from '@/http/get-categories'
 import type { Unit } from '@/http/get-units'
 import type {
@@ -48,8 +65,12 @@ export function PurchaseSuggestionsReport({
   const [search, setSearch] = useState('')
   const [includeInactive, setIncludeInactive] = useState(false)
   const [onlySuggested, setOnlySuggested] = useState(true)
-  const [showDiscardedCol, setShowDiscardedCol] = useState(true)
   const [loading, setLoading] = useState(false)
+  const colConfig = useColumnConfig(
+    'stock:purchase-suggestions-cols:v1',
+    PURCHASE_COLUMNS
+  )
+  const showDiscardedCol = colConfig.visibleMap.discarded !== false
 
   // Budget selection state
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
@@ -326,15 +347,13 @@ export function PurchaseSuggestionsReport({
                 Somente com sugestão &gt; 0
               </label>
 
-              <label className="flex items-center gap-1.5 text-xs text-on-surface-variant cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showDiscardedCol}
-                  onChange={(e) => setShowDiscardedCol(e.target.checked)}
-                  className="h-4 w-4 accent-primary cursor-pointer"
-                />
-                Exibir coluna Descartados
-              </label>
+              <ColumnConfigPopover
+                orderedColumns={colConfig.orderedColumns}
+                visibleMap={colConfig.visibleMap}
+                onToggle={colConfig.toggleColumn}
+                onMove={colConfig.moveColumn}
+                onReset={colConfig.resetColumns}
+              />
 
               <label className="flex items-center gap-1.5 text-xs text-on-surface-variant cursor-pointer">
                 <input
@@ -451,33 +470,24 @@ export function PurchaseSuggestionsReport({
                         className="h-4 w-4 accent-primary cursor-pointer"
                       />
                     </th>
-                    <th className="px-3 py-3 font-semibold">Item / Fornec.</th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Estoque
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Mín / Ideal
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Demanda ({data.period.days}d)
-                    </th>
-                    {showDiscardedCol && (
-                      <th className="px-3 py-3 text-right font-semibold text-rose-600 dark:text-rose-400">
-                        Descartado ({data.period.days}d)
+                    {colConfig.visibleColumns.map((col) => (
+                      <th
+                        key={col.id}
+                        className={`px-3 py-3 font-semibold ${
+                          col.id === 'item' ? '' : 'text-right'
+                        } ${
+                          col.id === 'discarded'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : ''
+                        } ${col.id === 'orderQty' ? 'w-28' : ''}`}
+                      >
+                        {col.id === 'demand'
+                          ? `Demanda (${data.period.days}d)`
+                          : col.id === 'discarded'
+                            ? `Descartado (${data.period.days}d)`
+                            : col.label}
                       </th>
-                    )}
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Sugerido
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold w-28">
-                      Qtd. Orçam.
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Últ. Custo
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Est. Total
-                    </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-container">
@@ -505,79 +515,145 @@ export function PurchaseSuggestionsReport({
                             className="h-4 w-4 accent-primary cursor-pointer"
                           />
                         </td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold text-on-surface flex items-center gap-1.5">
-                            <span>{it.itemName}</span>
-                            {!it.active && (
-                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-400">
-                                Inativo
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-on-surface-variant">
-                            {it.unitOfMeasure}
-                            {it.categoryName ? ` • ${it.categoryName}` : ''}
-                            {it.lastSupplierName
-                              ? ` • ${it.lastSupplierName}`
-                              : ''}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-semibold">
-                          {it.currentStock}
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-on-surface-variant">
-                          {it.minQuantity ?? '—'} / {it.idealQuantity ?? '—'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-semibold text-on-surface">
-                          {it.demandQuantity}
-                          <div className="text-[10px] text-on-surface-variant font-normal">
-                            {it.avgDailyDemand}/dia
-                          </div>
-                        </td>
-                        {showDiscardedCol && (
-                          <td className="px-3 py-2.5 text-right">
-                            {it.discardedQuantity > 0 ? (
-                              <span className="font-semibold text-rose-600 dark:text-rose-400">
-                                {it.discardedQuantity}
-                              </span>
-                            ) : (
-                              <span className="text-on-surface-variant">0</span>
-                            )}
-                          </td>
-                        )}
-                        <td className="px-3 py-2.5 text-right font-bold text-primary">
-                          {it.suggestedQuantity}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <Input
-                            type="number"
-                            min={0}
-                            value={qty}
-                            onChange={(e) => {
-                              const parsed = Math.max(
-                                0,
-                                Number.parseInt(e.target.value || '0', 10) || 0
+                        {colConfig.visibleColumns.map((col) => {
+                          switch (col.id) {
+                            case 'item':
+                              return (
+                                <td key={col.id} className="px-3 py-2.5">
+                                  <div className="font-semibold text-on-surface flex items-center gap-1.5">
+                                    <span>{it.itemName}</span>
+                                    {!it.active && (
+                                      <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-400">
+                                        Inativo
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-on-surface-variant">
+                                    {it.unitOfMeasure}
+                                    {it.categoryName
+                                      ? ` • ${it.categoryName}`
+                                      : ''}
+                                    {it.lastSupplierName
+                                      ? ` • ${it.lastSupplierName}`
+                                      : ''}
+                                  </div>
+                                </td>
                               )
-                              setCustomQty((prev) => ({
-                                ...prev,
-                                [it.itemId]: parsed,
-                              }))
-                              if (parsed > 0 && !selectedIds[it.itemId]) {
-                                setSelectedIds((prev) => ({
-                                  ...prev,
-                                  [it.itemId]: true,
-                                }))
-                              }
-                            }}
-                            className="h-8 w-20 ml-auto text-right text-xs bg-surface"
-                          />
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-on-surface-variant whitespace-nowrap">
-                          {formatBRL(it.lastUnitCost)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {formatBRL(estTotal)}
-                        </td>
+                            case 'currentStock':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right font-semibold"
+                                >
+                                  {it.currentStock}
+                                </td>
+                              )
+                            case 'minIdeal':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right text-on-surface-variant"
+                                >
+                                  {it.minQuantity ?? '—'} /{' '}
+                                  {it.idealQuantity ?? '—'}
+                                </td>
+                              )
+                            case 'demand':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right font-semibold text-on-surface"
+                                >
+                                  {it.demandQuantity}
+                                  <div className="text-[10px] text-on-surface-variant font-normal">
+                                    {it.avgDailyDemand}/dia
+                                  </div>
+                                </td>
+                              )
+                            case 'discarded':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right"
+                                >
+                                  {it.discardedQuantity > 0 ? (
+                                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                      {it.discardedQuantity}
+                                    </span>
+                                  ) : (
+                                    <span className="text-on-surface-variant">
+                                      0
+                                    </span>
+                                  )}
+                                </td>
+                              )
+                            case 'suggested':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right font-bold text-primary"
+                                >
+                                  {it.suggestedQuantity}
+                                </td>
+                              )
+                            case 'orderQty':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right"
+                                >
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    value={qty}
+                                    onChange={(e) => {
+                                      const parsed = Math.max(
+                                        0,
+                                        Number.parseInt(
+                                          e.target.value || '0',
+                                          10
+                                        ) || 0
+                                      )
+                                      setCustomQty((prev) => ({
+                                        ...prev,
+                                        [it.itemId]: parsed,
+                                      }))
+                                      if (
+                                        parsed > 0 &&
+                                        !selectedIds[it.itemId]
+                                      ) {
+                                        setSelectedIds((prev) => ({
+                                          ...prev,
+                                          [it.itemId]: true,
+                                        }))
+                                      }
+                                    }}
+                                    className="h-8 w-20 ml-auto text-right text-xs bg-surface"
+                                  />
+                                </td>
+                              )
+                            case 'unitCost':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right text-on-surface-variant whitespace-nowrap"
+                                >
+                                  {formatBRL(it.lastUnitCost)}
+                                </td>
+                              )
+                            case 'estimatedTotal':
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 py-2.5 text-right font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                                >
+                                  {formatBRL(estTotal)}
+                                </td>
+                              )
+                            default:
+                              return null
+                          }
+                        })}
                       </tr>
                     )
                   })}

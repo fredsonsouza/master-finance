@@ -1435,3 +1435,44 @@ export async function getPurchaseSuggestionsReport(
     })
     .json<PurchaseSuggestionsResponse>()
 }
+
+// --- Block 3: Kit / Combo Composition ---
+
+export interface ItemKitComponentEntry {
+  id: string
+  componentItemId: string
+  componentItemName: string
+  unitOfMeasure: string
+  quantity: number
+  unitCost: number
+}
+
+export interface ItemKitResponse {
+  itemId: string
+  isKit: boolean
+  components: ItemKitComponentEntry[]
+  estimatedKitCost: number
+}
+
+export async function getItemKit(token: string, itemId: string) {
+  return api
+    .get(`items/${itemId}/kit`, {
+      headers: { Authorization: `Bearer ${token}` },
+      next: { revalidate: 0 },
+    })
+    .json<ItemKitResponse>()
+}
+
+export async function updateItemKit(
+  token: string,
+  itemId: string,
+  data: {
+    isKit: boolean
+    components: { componentItemId: string; quantity: number }[]
+  }
+) {
+  await api.put(`items/${itemId}/kit`, {
+    headers: { Authorization: `Bearer ${token}` },
+    json: data,
+  })
+}

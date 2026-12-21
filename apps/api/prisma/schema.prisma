@@ -207,6 +207,7 @@ model Item {
   idealQuantity      Int?
   requiresExpiration Boolean @default(false)
   active             Boolean @default(true)
+  isKit              Boolean @default(false)
 
   categoryId String?
   category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
@@ -218,6 +219,8 @@ model Item {
   transactions      Transaction[]
   stockRequestItems StockRequestItem[]
   historyEvents     ItemHistoryEvent[]
+  kitComponents     ItemKitComponent[] @relation("KitParent")
+  usedInKits        ItemKitComponent[] @relation("KitComponent")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -251,6 +254,22 @@ model ItemHistoryEvent {
 
   @@index([itemId, createdAt(sort: Desc)])
   @@map("item_history_events")
+}
+
+model ItemKitComponent {
+  id              String @id @default(uuid())
+  kitItemId       String
+  kitItem         Item   @relation("KitParent", fields: [kitItemId], references: [id], onDelete: Cascade)
+  componentItemId String
+  componentItem   Item   @relation("KitComponent", fields: [componentItemId], references: [id], onDelete: Restrict)
+  quantity        Int    @default(1)
+
+  createdAt DateTime @default(now())
+
+  @@unique([kitItemId, componentItemId])
+  @@index([kitItemId])
+  @@index([componentItemId])
+  @@map("item_kit_components")
 }
 
 model ItemVariant {

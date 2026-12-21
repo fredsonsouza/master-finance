@@ -50,6 +50,7 @@ import {
   createStockMovementAction,
   createStockRequesterAction,
   fetchItemBatchesForTxAction,
+  fetchItemKitForTxAction,
   fetchStockRequestersAction,
   lookupBarcodeAction,
 } from './actions'
@@ -212,6 +213,9 @@ export function CreateStockMovementDialog({
 
   const qtyInputRef = useRef<HTMLInputElement>(null)
   const barcodeInputRef = useRef<HTMLInputElement>(null)
+  const itemSearchInputRef = useRef<HTMLInputElement>(null)
+  const [highlightedItemIndex, setHighlightedItemIndex] = useState(0)
+  const [isExpandingKit, setIsExpandingKit] = useState(false)
 
   const isEntryMode = mode === 'ENTRY_MANUAL'
   const isSaleMode = mode === 'EXIT_SALE'
@@ -544,6 +548,97 @@ export function CreateStockMovementDialog({
     setPendingExpiredLine(null)
     setExpiredConfirmedCheck(false)
     setExpiredReason('')
+    setHighlightedItemIndex(0)
+    setTimeout(() => itemSearchInputRef.current?.focus(), 0)
+  }
+
+  async function expandKitIntoLines(kitItem: Item, kitQty: number) {
+    setIsExpandingKit(true)
+    const kitRes = await fetchItemKitForTxAction(kitItem.id)
+    if (!kitRes.success || !kitRes.data || !kitRes.data.isKit) {
+      setIsExpandingKit(false)
+      toast.error(kitRes.message || 'Erro ao carregar componentes do kit.')
+      return
+    }
+    if (kitRes.data.components.length === 0) {
+      setIsExpandingKit(false)
+      toast.error(`O kit "${kitItem.name}" não possui componentes cadastrados.`)
+      return
+    }
+
+    const newLines: QueuedLine[] = []
+    for (const comp of kitRes.data.components) {
+      const neededQty = comp.quantity * kitQty
+      let chosenVariantId: string | null = null
+      let chosenBrandName = 'Padrão'
+      let chosenBatchId: string | null = null
+      let chosenBatchNumber: string | null = null
+      let chosenMfg: string | null = null
+      let chosenExp: string | null = null
+      let baseCost = comp.unitCost
+
+      if (txType === 'EXIT' && unitId) {
+        const bRes = await fetchItemBatchesForTxAction(
+          comp.componentItemId,
+          unitId
+        )
+        if (bRes.success && bRes.data && bRes.data.variants.length > 0) {
+          const variant =
+            bRes.data.variants.find((v) => v.totalStock > 0) ??
+            bRes.data.variants[0]
+          chosenVariantId = variant.id
+          chosenBrandName = variant.brandName
+          const eligibleBatch = variant.batches.find(
+            (b) =>
+              (isDiscardMode || b.expirationStatus !== 'EXPIRED') &&
+              b.currentQuantity >= neededQty
+          )
+          if (eligibleBatch) {
+            chosenBatchId = eligibleBatch.id
+            chosenBatchNumber = eligibleBatch.batchNumber
+            chosenMfg = eligibleBatch.manufacturedAt
+            chosenExp = eligibleBatch.expirationDate
+            if (eligibleBatch.unitCost > 0) baseCost = eligibleBatch.unitCost
+          }
+        }
+      }
+
+      newLines.push({
+        tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        itemId: comp.componentItemId,
+        itemName: comp.componentItemName,
+        unitOfMeasure: comp.unitOfMeasure,
+        variantId: chosenVariantId,
+        brandName: chosenBrandName,
+        stockBatchId: chosenBatchId,
+        batchNumber: chosenBatchNumber,
+        manufacturedAt: chosenMfg,
+        expirationDate: chosenExp,
+        quantity: neededQty,
+        value: baseCost,
+        markupPercent: isSaleMode ? Number(markupInput) || 0 : null,
+        saleUnitPrice: isSaleMode
+          ? Number(
+              (baseCost * (1 + (Number(markupInput) || 0) / 100)).toFixed(4)
+            )
+          : null,
+        expiredOverrideConfirmed: false,
+        expiredOverrideReason: null,
+      })
+    }
+
+    setLines((prev) => [...prev, ...newLines])
+    setIsExpandingKit(false)
+    toast.success(
+      `Kit "${kitItem.name}" (${kitQty}x) expandido em ${newLines.length} componente(s)!`
+    )
+    setSelectedItem(null)
+    setItemSearch('')
+    setItemBatchesData(null)
+    setQuantityInput('1')
+    setCostMask('')
+    setHighlightedItemIndex(0)
+    setTimeout(() => itemSearchInputRef.current?.focus(), 0)
   }
 
   function handleAddLine() {
@@ -555,6 +650,11 @@ export function CreateStockMovementDialog({
     const qty = Number.parseInt(quantityInput, 10)
     if (!qty || qty <= 0) {
       toast.error('Informe uma quantidade válida maior que zero.')
+      return
+    }
+
+    if (selectedItem.isKit) {
+      void expandKitIntoLines(selectedItem, qty)
       return
     }
 
@@ -821,6 +921,29 @@ export function CreateStockMovementDialog({
     0
   )
   const totalQty = lines.reduce((sum, l) => sum + l.quantity, 0)
+
+  // Keyboard-first workflow: F2 save, F3 focus item search, Esc closes dropdown first
+  useEffect(() => {
+    if (!open) return
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'F2') {
+        e.preventDefault()
+        if (!isSubmitting && lines.length > 0) {
+          void handleSubmitMovement()
+        }
+      } else if (e.key === 'F3') {
+        e.preventDefault()
+        itemSearchInputRef.current?.focus()
+        setShowItemDropdown(true)
+      } else if (e.key === 'Escape' && showItemDropdown) {
+        e.preventDefault()
+        e.stopPropagation()
+        setShowItemDropdown(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  })
 
   return (
     <Dialog
@@ -1262,14 +1385,21 @@ export function CreateStockMovementDialog({
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
               <div className="md:col-span-7 space-y-1 relative">
-                <Label className="text-xs">Item Pai (Produto) *</Label>
+                <Label className="text-xs flex items-center justify-between gap-2">
+                  <span>Item Pai (Produto) *</span>
+                  <span className="text-[10px] font-mono text-on-surface-variant font-normal">
+                    F3 focar • ↑↓ navegar • Enter selecionar
+                  </span>
+                </Label>
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <Input
+                    ref={itemSearchInputRef}
                     value={itemSearch}
                     onFocus={() => setShowItemDropdown(true)}
                     onChange={(e) => {
                       setItemSearch(e.target.value)
+                      setHighlightedItemIndex(0)
                       setShowItemDropdown(true)
                       if (
                         selectedItem &&
@@ -1277,6 +1407,36 @@ export function CreateStockMovementDialog({
                       ) {
                         setSelectedItem(null)
                         setItemBatchesData(null)
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault()
+                        setShowItemDropdown(true)
+                        setHighlightedItemIndex((prev) =>
+                          filteredItems.length === 0
+                            ? 0
+                            : (prev + 1) % filteredItems.length
+                        )
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault()
+                        setShowItemDropdown(true)
+                        setHighlightedItemIndex((prev) =>
+                          filteredItems.length === 0
+                            ? 0
+                            : (prev - 1 + filteredItems.length) %
+                              filteredItems.length
+                        )
+                      } else if (e.key === 'Enter' && showItemDropdown) {
+                        const target = filteredItems[highlightedItemIndex]
+                        if (target) {
+                          e.preventDefault()
+                          handleSelectItem(target)
+                        }
+                      } else if (e.key === 'Escape' && showItemDropdown) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setShowItemDropdown(false)
                       }
                     }}
                     placeholder="Digite o nome do insumo, marca ou código..."
@@ -1305,16 +1465,26 @@ export function CreateStockMovementDialog({
                         Nenhum item encontrado.
                       </div>
                     ) : (
-                      filteredItems.map((it) => (
+                      filteredItems.map((it, idx) => (
                         <button
                           key={it.id}
                           type="button"
+                          onMouseEnter={() => setHighlightedItemIndex(idx)}
                           onClick={() => handleSelectItem(it)}
-                          className="w-full text-left px-3 py-2 hover:bg-primary/10 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                          className={`w-full text-left px-3 py-2 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            idx === highlightedItemIndex
+                              ? 'bg-primary/15'
+                              : 'hover:bg-primary/10'
+                          }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-on-surface truncate">
-                              {it.name}
+                            <div className="text-xs font-semibold text-on-surface truncate flex items-center gap-1.5">
+                              <span>{it.name}</span>
+                              {it.isKit && (
+                                <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:text-indigo-300">
+                                  KIT
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-on-surface-variant truncate">
                               {it.category?.name || 'Sem categoria'}
@@ -1826,7 +1996,7 @@ export function CreateStockMovementDialog({
             <Button
               type="button"
               onClick={handleSubmitMovement}
-              disabled={isSubmitting || lines.length === 0}
+              disabled={isSubmitting || isExpandingKit || lines.length === 0}
               className="gap-1.5 cursor-pointer"
             >
               {isSubmitting ? (
@@ -1847,6 +2017,9 @@ export function CreateStockMovementDialog({
                           ? 'Descarte'
                           : 'Saída'}{' '}
                   ({lines.length})
+                  <kbd className="ml-1 hidden sm:inline-flex items-center rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px]">
+                    F2
+                  </kbd>
                 </>
               )}
             </Button>

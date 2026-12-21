@@ -1,6 +1,6 @@
 import { auth } from '@/auth/auth'
 import { type Category, getCategories } from '@/http/get-categories'
-import { type Item, getItems } from '@/http/get-items'
+import { type Item, getAllItems, getItems } from '@/http/get-items'
 import { type Unit, getUnits } from '@/http/get-units'
 import {
   type PartnerSummary,
@@ -35,6 +35,7 @@ export default async function ItemsPage() {
   const hasAllUnits = hasPermission(user, 'scope:all_units')
 
   let items: Item[] = []
+  let allItems: Item[] = []
   let pagination = { page: 1, perPage: 20, totalCount: 0, totalPages: 1 }
   let categories: Category[] = []
   let units: Unit[] = []
@@ -42,32 +43,40 @@ export default async function ItemsPage() {
   let partners: PartnerSummary[] = []
 
   try {
-    const [itemsRes, categoriesRes, unitsRes, suppliersRes, partnersRes] =
-      await Promise.all([
-        getItems(token, { page: 1, perPage: 20, active: 'true' }).catch(() => ({
-          items: [],
-          pagination: { page: 1, perPage: 20, totalCount: 0, totalPages: 1 },
-        })),
-        getCategories(token).catch(() => ({ categories: [] })),
-        hasAllUnits
-          ? getUnits(token).catch(() => ({ units: [] }))
-          : Promise.resolve({
-              units: user.unit
-                ? [
-                    {
-                      id: user.unit.id,
-                      name: user.unit.name,
-                      createdAt: '',
-                      updatedAt: '',
-                    },
-                  ]
-                : [],
-            }),
-        getSuppliers(token).catch(() => ({ suppliers: [] })),
-        getPartners(token).catch(() => ({ partners: [] })),
-      ])
+    const [
+      itemsRes,
+      allItemsList,
+      categoriesRes,
+      unitsRes,
+      suppliersRes,
+      partnersRes,
+    ] = await Promise.all([
+      getItems(token, { page: 1, perPage: 20, active: 'true' }).catch(() => ({
+        items: [],
+        pagination: { page: 1, perPage: 20, totalCount: 0, totalPages: 1 },
+      })),
+      getAllItems(token).catch(() => []),
+      getCategories(token).catch(() => ({ categories: [] })),
+      hasAllUnits
+        ? getUnits(token).catch(() => ({ units: [] }))
+        : Promise.resolve({
+            units: user.unit
+              ? [
+                  {
+                    id: user.unit.id,
+                    name: user.unit.name,
+                    createdAt: '',
+                    updatedAt: '',
+                  },
+                ]
+              : [],
+          }),
+      getSuppliers(token).catch(() => ({ suppliers: [] })),
+      getPartners(token).catch(() => ({ partners: [] })),
+    ])
 
     items = itemsRes.items
+    allItems = allItemsList
     pagination = itemsRes.pagination
     categories = categoriesRes.categories
     units = unitsRes.units
@@ -94,6 +103,7 @@ export default async function ItemsPage() {
 
       <ItemsContent
         initialItems={items}
+        allItems={allItems}
         initialPagination={pagination}
         categories={categories}
         units={units}

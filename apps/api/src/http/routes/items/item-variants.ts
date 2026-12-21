@@ -896,4 +896,229 @@ export async function itemVariantsRoutes(app: FastifyInstance) {
         })
       }
     )
+
+  // Kit / Combo: Get composition
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .get(
+      '/items/:itemId/kit',
+      {
+        schema: {
+          tags: ['items'],
+          summary: 'Get Kit / Combo component composition for an item',
+          security: [{ bearerAuth: [] }],
+          params: z.object({
+            itemId: z.string().uuid(),
+          }),
+          response: {
+            200: z.object({
+              itemId: z.string().uuid(),
+              isKit: z.boolean(),
+              components: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  componentItemId: z.string().uuid(),
+                  componentItemName: z.string(),
+                  unitOfMeasure: z.string(),
+                  quantity: z.number().int(),
+                  unitCost: z.number(),
+                })
+              ),
+              estimatedKitCost: z.number(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const currentUserId = await request.getCurrentUserId()
+        const requestingUser = await prisma.user.findUnique({
+          where: { id: currentUserId },
+        })
+        if (!requestingUser) throw new UnauthorizedError()
+
+        const ability = defineAbilityFor({
+          id: requestingUser.id,
+          role: requestingUser.role,
+          unitId: requestingUser.unitId,
+          permissions: requestingUser.permissions as Permission[],
+        })
+        if (ability.cannot('get', 'Item')) {
+          throw new UnauthorizedError(
+            'Você não tem permissão para consultar kits.'
+          )
+        }
+
+        const { itemId } = request.params
+        const item = await prisma.item.findUnique({
+          where: { id: itemId },
+          include: {
+            kitComponents: {
+              include: {
+                componentItem: {
+                  select: {
+                    id: true,
+                    name: true,
+                    unitOfMeasure: true,
+                    value: true,
+                  },
+                },
+              },
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        })
+
+        if (!item) {
+          throw new ResourceNotFoundError('Item não encontrado.')
+        }
+
+        const components = item.kitComponents.map((kc) => ({
+          id: kc.id,
+          componentItemId: kc.componentItemId,
+          componentItemName: kc.componentItem.name,
+          unitOfMeasure: kc.componentItem.unitOfMeasure,
+          quantity: kc.quantity,
+          unitCost: kc.componentItem.value,
+        }))
+
+        const estimatedKitCost = Number(
+          components
+            .reduce((sum, c) => sum + c.unitCost * c.quantity, 0)
+            .toFixed(2)
+        )
+
+        return reply.status(200).send({
+          itemId: item.id,
+          isKit: item.isKit,
+          components,
+          estimatedKitCost,
+        })
+      }
+    )
+
+  // Kit / Combo: Save composition
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .put(
+      '/items/:itemId/kit',
+      {
+        schema: {
+          tags: ['items'],
+          summary: 'Update Kit / Combo flag and component list for an item',
+          security: [{ bearerAuth: [] }],
+          params: z.object({
+            itemId: z.string().uuid(),
+          }),
+          body: z.object({
+            isKit: z.boolean(),
+            components: z
+              .array(
+                z.object({
+                  componentItemId: z.string().uuid(),
+                  quantity: z.number().int().min(1).max(10000),
+                })
+              )
+              .default([]),
+          }),
+          response: {
+            204: z.null(),
+          },
+        },
+      },
+      async (request, reply) => {
+        const currentUserId = await request.getCurrentUserId()
+        const requestingUser = await prisma.user.findUnique({
+          where: { id: currentUserId },
+        })
+        if (!requestingUser) throw new UnauthorizedError()
+
+        const ability = defineAbilityFor({
+          id: requestingUser.id,
+          role: requestingUser.role,
+          unitId: requestingUser.unitId,
+          permissions: requestingUser.permissions as Permission[],
+        })
+        if (ability.cannot('update', 'Item')) {
+          throw new UnauthorizedError(
+            'Você não tem permissão para editar kits.'
+          )
+        }
+
+        const { itemId } = request.params
+        const { isKit, components } = request.body
+
+        const parent = await prisma.item.findUnique({
+          where: { id: itemId },
+          select: { id: true, name: true },
+        })
+        if (!parent) {
+          throw new ResourceNotFoundError('Item não encontrado.')
+        }
+
+        // Deduplicate by componentItemId
+        const dedupMap = new Map<string, number>()
+        for (const c of components) {
+          if (c.componentItemId === itemId) {
+            throw new BadRequestError(
+              'Um kit não pode conter ele mesmo como componente.'
+            )
+          }
+          dedupMap.set(c.componentItemId, c.quantity)
+        }
+
+        const componentIds = Array.from(dedupMap.keys())
+        if (isKit && componentIds.length > 0) {
+          const dbComponents = await prisma.item.findMany({
+            where: { id: { in: componentIds } },
+            select: { id: true, name: true, isKit: true },
+          })
+          if (dbComponents.length !== componentIds.length) {
+            throw new BadRequestError(
+              'Um ou mais itens componentes não foram encontrados.'
+            )
+          }
+          const nestedKit = dbComponents.find((dc) => dc.isKit)
+          if (nestedKit) {
+            throw new BadRequestError(
+              `O item "${nestedKit.name}" já é um Kit/Combo e não pode ser aninhado dentro de outro kit.`
+            )
+          }
+        }
+
+        await prisma.$transaction(async (tx) => {
+          await tx.item.update({
+            where: { id: itemId },
+            data: { isKit },
+          })
+
+          await tx.itemKitComponent.deleteMany({
+            where: { kitItemId: itemId },
+          })
+
+          if (isKit && componentIds.length > 0) {
+            await tx.itemKitComponent.createMany({
+              data: componentIds.map((cid) => ({
+                kitItemId: itemId,
+                componentItemId: cid,
+                quantity: dedupMap.get(cid) ?? 1,
+              })),
+            })
+          }
+        })
+
+        await logAction({
+          userId: currentUserId,
+          action: 'UPDATE',
+          resource: 'ITEM',
+          resourceId: itemId,
+          details: isKit
+            ? `Configurou "${parent.name}" como Kit/Combo com ${componentIds.length} componente(s).`
+            : `Removeu configuração de Kit/Combo de "${parent.name}".`,
+        })
+
+        return reply.status(204).send(null)
+      }
+    )
 }

@@ -1,8 +1,25 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
+import {
+  ColumnConfigPopover,
+  type ColumnDefinition,
+  useColumnConfig,
+} from '@/components/ui/column-config-popover'
 import { Input } from '@/components/ui/input'
 import type { ItemHistoryResponse } from '@/http/stock-inventory'
+
+const HISTORY_COLUMNS: ColumnDefinition[] = [
+  { id: 'code', label: 'Tran. No.', required: true },
+  { id: 'date', label: 'Data/Hora' },
+  { id: 'nature', label: 'Natureza' },
+  { id: 'variant', label: 'Sub-item / Lote' },
+  { id: 'unitValue', label: 'Vl. Unit.' },
+  { id: 'totalValue', label: 'Vl. Total' },
+  { id: 'quantity', label: 'Qtd.' },
+  { id: 'counterparty', label: 'Setor / Cliente / Fornec.' },
+  { id: 'operator', label: 'Responsável' },
+]
 import { Download, Loader2, Printer, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useReactToPrint } from 'react-to-print'
@@ -116,6 +133,10 @@ export function ItemHistoryPanel({
   const [endDate, setEndDate] = useState('')
   const [nature, setNature] = useState<HistoryNatureFilter>('ALL')
   const [includeAdjustments, setIncludeAdjustments] = useState(true)
+  const colConfig = useColumnConfig(
+    'stock:item-history-cols:v1',
+    HISTORY_COLUMNS
+  )
 
   const printRef = useRef<HTMLDivElement>(null)
   const handlePrint = useReactToPrint({
@@ -226,19 +247,28 @@ export function ItemHistoryPanel({
           </label>
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={loadHistory}
-          disabled={loading}
-          className="h-8 gap-1 text-xs cursor-pointer"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+        <div className="flex items-center gap-1.5">
+          <ColumnConfigPopover
+            orderedColumns={colConfig.orderedColumns}
+            visibleMap={colConfig.visibleMap}
+            onToggle={colConfig.toggleColumn}
+            onMove={colConfig.moveColumn}
+            onReset={colConfig.resetColumns}
           />
-          Atualizar
-        </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={loadHistory}
+            disabled={loading}
+            className="h-8 gap-1 text-xs cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+            />
+            Atualizar
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -349,21 +379,20 @@ export function ItemHistoryPanel({
             <table className="w-full text-left text-xs">
               <thead className="bg-surface-container-highest text-on-surface text-[11px] uppercase">
                 <tr>
-                  <th className="px-3 py-2 font-semibold">Tran. No.</th>
-                  <th className="px-3 py-2 font-semibold">Data/Hora</th>
-                  <th className="px-3 py-2 font-semibold">Natureza</th>
-                  <th className="px-3 py-2 font-semibold">Sub-item / Lote</th>
-                  <th className="px-3 py-2 text-right font-semibold">
-                    Vl. Unit.
-                  </th>
-                  <th className="px-3 py-2 text-right font-semibold">
-                    Vl. Total
-                  </th>
-                  <th className="px-3 py-2 text-right font-semibold">Qtd.</th>
-                  <th className="px-3 py-2 font-semibold">
-                    Setor / Cliente / Fornec.
-                  </th>
-                  <th className="px-3 py-2 font-semibold">Responsável</th>
+                  {colConfig.visibleColumns.map((col) => (
+                    <th
+                      key={col.id}
+                      className={`px-3 py-2 font-semibold ${
+                        col.id === 'unitValue' ||
+                        col.id === 'totalValue' ||
+                        col.id === 'quantity'
+                          ? 'text-right'
+                          : ''
+                      }`}
+                    >
+                      {col.label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container">
@@ -372,47 +401,107 @@ export function ItemHistoryPanel({
                     key={ev.id}
                     className="hover:bg-surface-container-lowest transition-colors"
                   >
-                    <td className="px-3 py-2 font-mono font-semibold text-primary whitespace-nowrap">
-                      {ev.code || '—'}
-                    </td>
-                    <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap">
-                      {formatDateTimeBr(ev.date)}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${natureBadgeClass(ev.nature)}`}
-                      >
-                        {natureLabel(ev.nature, ev.discardReason)}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-on-surface whitespace-nowrap">
-                      {ev.brandName || '—'}
-                      {ev.batchNumber && (
-                        <span className="ml-1 font-mono text-[10px] text-on-surface-variant">
-                          ({ev.batchNumber})
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap text-on-surface-variant">
-                      {formatBRL(ev.unitValue)}
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap font-semibold text-on-surface">
-                      {formatBRL(ev.totalValue)}
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap font-bold">
-                      {ev.quantity !== null ? ev.quantity : '—'}
-                    </td>
-                    <td className="px-3 py-2 text-on-surface">
-                      <div>{ev.sectorOrCounterparty || '—'}</div>
-                      {ev.notes && (
-                        <div className="text-[10px] text-on-surface-variant truncate max-w-[220px]">
-                          {ev.notes}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-on-surface-variant whitespace-nowrap">
-                      {ev.operatorName || '—'}
-                    </td>
+                    {colConfig.visibleColumns.map((col) => {
+                      switch (col.id) {
+                        case 'code':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 font-mono font-semibold text-primary whitespace-nowrap"
+                            >
+                              {ev.code || '—'}
+                            </td>
+                          )
+                        case 'date':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-on-surface-variant whitespace-nowrap"
+                            >
+                              {formatDateTimeBr(ev.date)}
+                            </td>
+                          )
+                        case 'nature':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 whitespace-nowrap"
+                            >
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${natureBadgeClass(ev.nature)}`}
+                              >
+                                {natureLabel(ev.nature, ev.discardReason)}
+                              </span>
+                            </td>
+                          )
+                        case 'variant':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-on-surface whitespace-nowrap"
+                            >
+                              {ev.brandName || '—'}
+                              {ev.batchNumber && (
+                                <span className="ml-1 font-mono text-[10px] text-on-surface-variant">
+                                  ({ev.batchNumber})
+                                </span>
+                              )}
+                            </td>
+                          )
+                        case 'unitValue':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-right whitespace-nowrap text-on-surface-variant"
+                            >
+                              {formatBRL(ev.unitValue)}
+                            </td>
+                          )
+                        case 'totalValue':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-right whitespace-nowrap font-semibold text-on-surface"
+                            >
+                              {formatBRL(ev.totalValue)}
+                            </td>
+                          )
+                        case 'quantity':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-right whitespace-nowrap font-bold"
+                            >
+                              {ev.quantity !== null ? ev.quantity : '—'}
+                            </td>
+                          )
+                        case 'counterparty':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-on-surface"
+                            >
+                              <div>{ev.sectorOrCounterparty || '—'}</div>
+                              {ev.notes && (
+                                <div className="text-[10px] text-on-surface-variant truncate max-w-[220px]">
+                                  {ev.notes}
+                                </div>
+                              )}
+                            </td>
+                          )
+                        case 'operator':
+                          return (
+                            <td
+                              key={col.id}
+                              className="px-3 py-2 text-on-surface-variant whitespace-nowrap"
+                            >
+                              {ev.operatorName || '—'}
+                            </td>
+                          )
+                        default:
+                          return null
+                      }
+                    })}
                   </tr>
                 ))}
               </tbody>

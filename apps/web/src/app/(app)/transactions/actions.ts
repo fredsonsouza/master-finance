@@ -14,6 +14,7 @@ import {
   createStockRequester,
   deleteStockMovement,
   getItemBatches,
+  getItemKit,
   getPartners,
   getStockMovements,
   getStockRequesters,
@@ -41,6 +42,25 @@ async function extractErrorMessage(err: unknown, fallback: string) {
 }
 
 // --- Phase 1 Grouped Stock Movements Actions ---
+
+export async function fetchItemKitForTxAction(itemId: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getItemKit(token, itemId)
+    return { success: true, data, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      data: null,
+      message: await extractErrorMessage(
+        err,
+        'Erro ao carregar componentes do Kit/Combo.'
+      ),
+    }
+  }
+}
 
 export async function fetchStockMovementsAction(params?: {
   page?: number

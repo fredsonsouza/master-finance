@@ -30,6 +30,7 @@ export async function getItem(app: FastifyInstance) {
                 value: z.number().default(0),
                 quantity: z.number().int(),
                 active: z.boolean().optional().default(true),
+                isKit: z.boolean().optional().default(false),
                 categoryId: z.string().uuid().nullable().optional(),
                 sectorId: z.string().uuid().nullable().optional(),
                 createdAt: z.date(),

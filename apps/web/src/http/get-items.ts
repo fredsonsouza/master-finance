@@ -20,6 +20,7 @@ export interface Item {
   idealQuantity?: number | null
   requiresExpiration?: boolean
   active?: boolean
+  isKit?: boolean
   categoryId?: string | null
   sectorId?: string | null
   createdAt: string

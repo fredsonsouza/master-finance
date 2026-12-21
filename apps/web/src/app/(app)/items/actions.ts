@@ -13,9 +13,11 @@ import {
   deleteSupplier,
   getItemBatches,
   getItemHistory,
+  getItemKit,
   getPartners,
   getSupplierItems,
   getSuppliers,
+  updateItemKit,
   updateItemVariant,
   updatePartner,
   updateSupplier,
@@ -220,6 +222,46 @@ export async function toggleItemActiveAction(id: string, active: boolean) {
     const errorMessage = await extractErrorMessage(
       err,
       'Erro ao alterar status do item.'
+    )
+    return { success: false, message: errorMessage }
+  }
+}
+
+export async function fetchItemKitAction(itemId: string) {
+  const { token } = await auth()
+  if (!token) return { success: false, data: null, message: 'Não autenticado' }
+
+  try {
+    const data = await getItemKit(token, itemId)
+    return { success: true, data, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao carregar composição do Kit/Combo.'
+    )
+    return { success: false, data: null, message: errorMessage }
+  }
+}
+
+export async function updateItemKitAction(
+  itemId: string,
+  body: {
+    isKit: boolean
+    components: { componentItemId: string; quantity: number }[]
+  }
+) {
+  const { token } = await auth()
+  if (!token) return { success: false, message: 'Não autenticado' }
+
+  try {
+    await updateItemKit(token, itemId, body)
+    revalidatePath('/items')
+    revalidatePath('/transactions')
+    return { success: true, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao salvar composição do Kit/Combo.'
     )
     return { success: false, message: errorMessage }
   }

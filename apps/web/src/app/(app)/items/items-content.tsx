@@ -30,6 +30,7 @@ import { UpdateItemDialog } from './update-item-dialog'
 
 interface Props {
   initialItems: Item[]
+  allItems?: Item[]
   initialPagination: ItemPagination
   categories: Category[]
   units: Unit[]
@@ -40,6 +41,7 @@ interface Props {
 
 export function ItemsContent({
   initialItems,
+  allItems = initialItems,
   initialPagination,
   categories,
   units,
@@ -354,6 +356,11 @@ export function ItemsContent({
                                       Inativo
                                     </span>
                                   )}
+                                  {item.isKit && (
+                                    <span className="inline-flex items-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 text-[10px] font-bold">
+                                      Kit / Combo
+                                    </span>
+                                  )}
                                   {item.requiresExpiration && (
                                     <span
                                       className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold"
@@ -426,12 +433,14 @@ export function ItemsContent({
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   <ItemVariantsLotsDialog
                                     item={item}
+                                    allItems={allItems}
                                     units={units}
                                     canManage={canManage}
                                     onChanged={() => loadPage(pagination.page)}
                                   />
                                   <ItemVariantsLotsDialog
                                     item={item}
+                                    allItems={allItems}
                                     units={units}
                                     canManage={canManage}
                                     initialTab="history"
