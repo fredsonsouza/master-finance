@@ -285,6 +285,7 @@ model ItemVariant {
   batches             StockBatch[]
   transactions        Transaction[]
   supplierProductMaps SupplierProductMap[]
+  supplierSplits      SupplierProductSplit[]
   stockRequestItems   StockRequestItem[]
 
   createdAt DateTime @default(now())
@@ -362,7 +363,10 @@ model SupplierProductMap {
   variantId String
   variant   ItemVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
-  conversionFactor Float @default(1)
+  conversionFactor Float   @default(1)
+  isSplit          Boolean @default(false)
+
+  splits SupplierProductSplit[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -370,6 +374,24 @@ model SupplierProductMap {
   @@unique([supplierId, supplierProductCode])
   @@index([variantId])
   @@map("supplier_product_maps")
+}
+
+model SupplierProductSplit {
+  id           String             @id @default(uuid())
+  productMapId String
+  productMap   SupplierProductMap @relation(fields: [productMapId], references: [id], onDelete: Cascade)
+
+  variantId String
+  variant   ItemVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  quantityPerPack  Float @default(1)
+  costSharePercent Float @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([productMapId])
+  @@index([variantId])
+  @@map("supplier_product_splits")
 }
 
 model Partner {

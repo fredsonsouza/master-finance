@@ -26,6 +26,32 @@ function parseOptionalDate(val?: string | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+interface LotCandidate {
+  batchNumber?: string | null
+  manufacturedAt?: string | null
+  expirationDate?: string | null
+}
+
+function pickEarliestLot(lots: LotCandidate[]): LotCandidate | null {
+  if (lots.length === 0) return null
+  return [...lots].sort((a, b) => {
+    const aTime = a.expirationDate
+      ? (parseOptionalDate(a.expirationDate)?.getTime() ??
+        Number.POSITIVE_INFINITY)
+      : Number.POSITIVE_INFINITY
+    const bTime = b.expirationDate
+      ? (parseOptionalDate(b.expirationDate)?.getTime() ??
+        Number.POSITIVE_INFINITY)
+      : Number.POSITIVE_INFINITY
+    if (aTime !== bTime) return aTime - bTime
+    const aBatch = (a.batchNumber ?? '').trim()
+    const bBatch = (b.batchNumber ?? '').trim()
+    if (aBatch && !bBatch) return -1
+    if (!aBatch && bBatch) return 1
+    return aBatch.localeCompare(bBatch, 'pt-BR', { numeric: true })
+  })[0]
+}
+
 export async function enrichParsedNfeForImport(xmlContent: string) {
   let parsed: ReturnType<typeof parseNfeXml>
   try {
@@ -57,6 +83,18 @@ export async function enrichParsedNfeForImport(xmlContent: string) {
               },
             },
           },
+          splits: {
+            include: {
+              variant: {
+                include: {
+                  item: {
+                    select: { id: true, name: true, unitOfMeasure: true },
+                  },
+                },
+              },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       },
     },
@@ -87,6 +125,25 @@ export async function enrichParsedNfeForImport(xmlContent: string) {
 
   const enrichedItems = parsed.items.map((item) => {
     const memorized = mapByCProd.get(item.cProd)
+    const activeSplits = (memorized?.splits ?? []).filter(
+      (s) => s.variant.active
+    )
+    if (memorized?.isSplit && activeSplits.length > 0) {
+      return {
+        ...item,
+        suggestedMapping: null,
+        suggestedSplits: activeSplits.map((s) => ({
+          itemId: s.variant.item.id,
+          itemName: s.variant.item.name,
+          unitOfMeasure: s.variant.item.unitOfMeasure,
+          variantId: s.variant.id,
+          brandName: s.variant.brandName,
+          quantityPerPack: s.quantityPerPack,
+          costSharePercent: s.costSharePercent,
+        })),
+      }
+    }
+
     if (memorized?.variant.active) {
       return {
         ...item,
@@ -99,6 +156,7 @@ export async function enrichParsedNfeForImport(xmlContent: string) {
           brandName: memorized.variant.brandName,
           conversionFactor: memorized.conversionFactor,
         },
+        suggestedSplits: [],
       }
     }
 
@@ -115,12 +173,14 @@ export async function enrichParsedNfeForImport(xmlContent: string) {
           brandName: v.brandName,
           conversionFactor: 1,
         },
+        suggestedSplits: [],
       }
     }
 
     return {
       ...item,
       suggestedMapping: null,
+      suggestedSplits: [],
     }
   })
 
@@ -234,6 +294,19 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                         conversionFactor: z.number(),
                       })
                       .nullable(),
+                    suggestedSplits: z
+                      .array(
+                        z.object({
+                          itemId: z.string().uuid(),
+                          itemName: z.string(),
+                          unitOfMeasure: z.string(),
+                          variantId: z.string().uuid(),
+                          brandName: z.string(),
+                          quantityPerPack: z.number(),
+                          costSharePercent: z.number(),
+                        })
+                      )
+                      .default([]),
                   })
                 ),
               }),
@@ -319,6 +392,33 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                       brandName: z.string().min(1).default('Padrão'),
                     })
                     .nullable()
+                    .optional(),
+                  // Optional grouping key for N->1 consolidation into a single batch
+                  groupKey: z.string().nullable().optional(),
+                  // Optional splits for 1->N kit segregation
+                  splits: z
+                    .array(
+                      z.object({
+                        variantId: z.string().uuid().nullable().optional(),
+                        existingItemId: z.string().uuid().nullable().optional(),
+                        newBrandName: z.string().nullable().optional(),
+                        createNewItem: z
+                          .object({
+                            name: z.string().min(1),
+                            unitOfMeasure: z.string().min(1).default('UN'),
+                            categoryId: z.string().uuid().nullable().optional(),
+                            requiresExpiration: z.boolean().default(false),
+                            brandName: z.string().min(1).default('Padrão'),
+                          })
+                          .nullable()
+                          .optional(),
+                        quantityPerPack: z.number().positive(),
+                        costSharePercent: z.number().min(0).max(100),
+                        batchNumber: z.string().nullable().optional(),
+                        manufacturedAt: z.string().nullable().optional(),
+                        expirationDate: z.string().nullable().optional(),
+                      })
+                    )
                     .optional(),
                   // Optional lots (empty for non-expiring items)
                   lots: z
@@ -475,67 +575,71 @@ export async function nfeImportRoutes(app: FastifyInstance) {
           let batchesCreated = 0
           const summaryParts: string[] = []
 
-          // 5. Process each XML item
-          for (const line of items) {
-            const { convertedQuantity, netUnitCost } =
-              calculateConvertedUnitCost(
-                line.vItemNet,
-                line.qCom,
-                line.conversionFactor
-              )
-
-            let resolvedItemId: string
-            let resolvedItemName: string
-            let resolvedVariantId: string
-            let resolvedBrandName: string
-
-            if (line.variantId) {
+          // Helper to resolve/create Item + Variant for standard lines or split targets
+          async function resolveTarget(target: {
+            variantId?: string | null
+            existingItemId?: string | null
+            newBrandName?: string | null
+            createNewItem?: {
+              name: string
+              unitOfMeasure: string
+              categoryId?: string | null
+              requiresExpiration: boolean
+              brandName: string
+            } | null
+            xProd: string
+            cProd: string
+            ean?: string | null
+            ncm?: string | null
+            fallbackUnitCost: number
+            hasAnyExpiry: boolean
+          }) {
+            if (target.variantId) {
               const existingVariant = await tx.itemVariant.findUnique({
-                where: { id: line.variantId },
+                where: { id: target.variantId },
                 include: { item: { select: { id: true, name: true } } },
               })
               if (!existingVariant) {
                 throw new BadRequestError(
-                  `Sub-item selecionado não encontrado para o produto XML "${line.xProd}".`
+                  `Sub-item selecionado não encontrado para "${target.xProd}".`
                 )
               }
-              resolvedVariantId = existingVariant.id
-              resolvedItemId = existingVariant.item.id
-              resolvedItemName = existingVariant.item.name
-              resolvedBrandName = existingVariant.brandName
-
-              // Enrich missing EAN/NCM automatically when available in XML
               if (
-                (!existingVariant.ean && line.ean) ||
-                (!existingVariant.ncm && line.ncm)
+                (!existingVariant.ean && target.ean) ||
+                (!existingVariant.ncm && target.ncm)
               ) {
                 await tx.itemVariant.update({
                   where: { id: existingVariant.id },
                   data: {
-                    ean: existingVariant.ean || line.ean || null,
-                    ncm: existingVariant.ncm || line.ncm || null,
+                    ean: existingVariant.ean || target.ean || null,
+                    ncm: existingVariant.ncm || target.ncm || null,
                   },
                 })
               }
-            } else if (line.existingItemId) {
+              return {
+                itemId: existingVariant.item.id,
+                itemName: existingVariant.item.name,
+                variantId: existingVariant.id,
+                brandName: existingVariant.brandName,
+              }
+            }
+            if (target.existingItemId) {
               const parentItem = await tx.item.findUnique({
-                where: { id: line.existingItemId },
+                where: { id: target.existingItemId },
               })
               if (!parentItem) {
                 throw new BadRequestError(
-                  `Item pai selecionado não encontrado para "${line.xProd}".`
+                  `Item pai selecionado não encontrado para "${target.xProd}".`
                 )
               }
               const brandToUse =
-                line.newBrandName?.trim() || supplier.tradeName || 'Padrão'
-
+                target.newBrandName?.trim() || supplier.tradeName || 'Padrão'
               const existingSameBrand = await tx.itemVariant.findFirst({
                 where: {
                   itemId: parentItem.id,
                   brandName: { equals: brandToUse, mode: 'insensitive' },
                 },
               })
-
               if (existingSameBrand) {
                 if (!existingSameBrand.active) {
                   await tx.itemVariant.update({
@@ -543,67 +647,270 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                     data: { active: true },
                   })
                 }
-                resolvedVariantId = existingSameBrand.id
-                resolvedBrandName = existingSameBrand.brandName
-              } else {
-                const createdVariant = await tx.itemVariant.create({
-                  data: {
-                    itemId: parentItem.id,
-                    brandName: brandToUse,
-                    ean: line.ean?.trim() || null,
-                    ncm: line.ncm?.trim() || null,
-                    sku: line.cProd.trim(),
-                  },
-                })
-                resolvedVariantId = createdVariant.id
-                resolvedBrandName = createdVariant.brandName
+                return {
+                  itemId: parentItem.id,
+                  itemName: parentItem.name,
+                  variantId: existingSameBrand.id,
+                  brandName: existingSameBrand.brandName,
+                }
               }
-              resolvedItemId = parentItem.id
-              resolvedItemName = parentItem.name
-            } else if (line.createNewItem) {
-              const hasAnyExpiry = line.lots.some((l) =>
-                Boolean(l.expirationDate)
-              )
+              const createdVariant = await tx.itemVariant.create({
+                data: {
+                  itemId: parentItem.id,
+                  brandName: brandToUse,
+                  ean: target.ean?.trim() || null,
+                  ncm: target.ncm?.trim() || null,
+                  sku: target.cProd.trim(),
+                },
+              })
+              return {
+                itemId: parentItem.id,
+                itemName: parentItem.name,
+                variantId: createdVariant.id,
+                brandName: createdVariant.brandName,
+              }
+            }
+            if (target.createNewItem) {
               const createdItem = await tx.item.create({
                 data: {
-                  name: line.createNewItem.name.trim(),
+                  name: target.createNewItem.name.trim(),
                   unitOfMeasure:
-                    line.createNewItem.unitOfMeasure.trim().toUpperCase() ||
+                    target.createNewItem.unitOfMeasure.trim().toUpperCase() ||
                     'UN',
-                  categoryId: line.createNewItem.categoryId || null,
+                  categoryId: target.createNewItem.categoryId || null,
                   requiresExpiration:
-                    line.createNewItem.requiresExpiration || hasAnyExpiry,
-                  value: Number(netUnitCost.toFixed(2)),
+                    target.createNewItem.requiresExpiration ||
+                    target.hasAnyExpiry,
+                  value: Number(target.fallbackUnitCost.toFixed(2)),
                   quantity: 0,
                 },
               })
-
               const createdVariant = await tx.itemVariant.create({
                 data: {
                   itemId: createdItem.id,
                   brandName:
-                    line.createNewItem.brandName.trim() ||
+                    target.createNewItem.brandName.trim() ||
                     supplier.tradeName ||
                     'Padrão',
-                  ean: line.ean?.trim() || null,
-                  ncm: line.ncm?.trim() || null,
-                  sku: line.cProd.trim(),
+                  ean: target.ean?.trim() || null,
+                  ncm: target.ncm?.trim() || null,
+                  sku: target.cProd.trim(),
                 },
               })
-
-              resolvedItemId = createdItem.id
-              resolvedItemName = createdItem.name
-              resolvedVariantId = createdVariant.id
-              resolvedBrandName = createdVariant.brandName
-            } else {
-              throw new BadRequestError(
-                `Defina o vínculo ou cadastro para o produto "${line.xProd}" antes de confirmar a importação.`
-              )
+              return {
+                itemId: createdItem.id,
+                itemName: createdItem.name,
+                variantId: createdVariant.id,
+                brandName: createdVariant.brandName,
+              }
             }
+            throw new BadRequestError(
+              `Defina o vínculo ou cadastro para "${target.xProd}" antes de confirmar a importação.`
+            )
+          }
+
+          interface GroupedEntry {
+            resolvedItemId: string
+            resolvedItemName: string
+            resolvedVariantId: string
+            resolvedBrandName: string
+            totalConvertedQty: number
+            totalNetCost: number
+            lots: LotCandidate[]
+            cProds: string[]
+          }
+          const groupedByKey = new Map<string, GroupedEntry>()
+
+          // 5. Process each XML item
+          for (const line of items) {
+            // --- Mode A: 1->N Kit Segregation ---
+            if (line.splits && line.splits.length > 0) {
+              const totalPct = line.splits.reduce(
+                (s, sp) => s + sp.costSharePercent,
+                0
+              )
+              if (Math.abs(totalPct - 100) > 0.15) {
+                throw new BadRequestError(
+                  `O rateio de custo da segregação do item "${line.xProd}" deve somar 100% (atual: ${totalPct.toFixed(1)}%).`
+                )
+              }
+
+              const inheritedLot = pickEarliestLot(line.lots)
+              const resolvedSplits: {
+                itemId: string
+                itemName: string
+                variantId: string
+                brandName: string
+                quantityPerPack: number
+                costSharePercent: number
+                convertedQty: number
+                unitCost: number
+                batchNumber: string | null
+                manufacturedAt: Date | null
+                expirationDate: Date | null
+              }[] = []
+
+              for (const sp of line.splits) {
+                const splitQty = Math.max(
+                  1,
+                  Math.round(line.qCom * sp.quantityPerPack)
+                )
+                const allocatedTotal =
+                  line.vItemNet * (sp.costSharePercent / 100)
+                const splitUnitCost = Number(
+                  (allocatedTotal / splitQty).toFixed(4)
+                )
+                const effExp =
+                  sp.expirationDate || inheritedLot?.expirationDate || null
+                const effMfg =
+                  sp.manufacturedAt || inheritedLot?.manufacturedAt || null
+                const effBatch =
+                  sp.batchNumber?.trim() ||
+                  inheritedLot?.batchNumber?.trim() ||
+                  null
+
+                const target = await resolveTarget({
+                  variantId: sp.variantId,
+                  existingItemId: sp.existingItemId,
+                  newBrandName: sp.newBrandName,
+                  createNewItem: sp.createNewItem,
+                  xProd: line.xProd,
+                  cProd: line.cProd,
+                  ean: null,
+                  ncm: line.ncm,
+                  fallbackUnitCost: splitUnitCost,
+                  hasAnyExpiry: Boolean(effExp),
+                })
+
+                resolvedSplits.push({
+                  ...target,
+                  quantityPerPack: sp.quantityPerPack,
+                  costSharePercent: sp.costSharePercent,
+                  convertedQty: splitQty,
+                  unitCost: splitUnitCost,
+                  batchNumber: effBatch,
+                  manufacturedAt: parseOptionalDate(effMfg),
+                  expirationDate: parseOptionalDate(effExp),
+                })
+              }
+
+              // Memorize 1->N split rule per (supplierId, cProd)
+              if (line.saveMapping && resolvedSplits.length > 0) {
+                const savedMap = await tx.supplierProductMap.upsert({
+                  where: {
+                    supplierId_supplierProductCode: {
+                      supplierId: supplier.id,
+                      supplierProductCode: line.cProd.trim(),
+                    },
+                  },
+                  update: {
+                    variantId: resolvedSplits[0].variantId,
+                    conversionFactor: 1,
+                    isSplit: true,
+                    supplierProductName: line.xProd.trim(),
+                    supplierUnit: line.uCom.trim().toUpperCase(),
+                  },
+                  create: {
+                    supplierId: supplier.id,
+                    supplierProductCode: line.cProd.trim(),
+                    supplierProductName: line.xProd.trim(),
+                    supplierUnit: line.uCom.trim().toUpperCase(),
+                    variantId: resolvedSplits[0].variantId,
+                    conversionFactor: 1,
+                    isSplit: true,
+                  },
+                })
+                if (
+                  savedMap?.id &&
+                  typeof (tx as any).supplierProductSplit?.deleteMany ===
+                    'function'
+                ) {
+                  await tx.supplierProductSplit.deleteMany({
+                    where: { productMapId: savedMap.id },
+                  })
+                  await tx.supplierProductSplit.createMany({
+                    data: resolvedSplits.map((rs) => ({
+                      productMapId: savedMap.id,
+                      variantId: rs.variantId,
+                      quantityPerPack: rs.quantityPerPack,
+                      costSharePercent: rs.costSharePercent,
+                    })),
+                  })
+                }
+              }
+
+              for (const rs of resolvedSplits) {
+                const createdBatch = await tx.stockBatch.create({
+                  data: {
+                    variantId: rs.variantId,
+                    unitId,
+                    supplierId: supplier.id,
+                    nfeAccessKey,
+                    batchNumber: rs.batchNumber,
+                    manufacturedAt: rs.manufacturedAt,
+                    expirationDate: rs.expirationDate,
+                    unitCost: rs.unitCost,
+                    initialQuantity: rs.convertedQty,
+                    currentQuantity: rs.convertedQty,
+                    notes: `NF-e ${invoiceNumber.trim()} (Kit: ${line.xProd.trim()} • ${rs.costSharePercent}% do custo)`,
+                  },
+                })
+                batchesCreated++
+
+                await tx.transaction.create({
+                  data: {
+                    type: 'ENTRY',
+                    date,
+                    month: monthString,
+                    value: rs.unitCost,
+                    unitCost: rs.unitCost,
+                    quantity: rs.convertedQty,
+                    itemId: rs.itemId,
+                    unitId,
+                    sectorId: estoqueSector.id,
+                    userId: currentUserId,
+                    batchId,
+                    movementId: movement.id,
+                    variantId: rs.variantId,
+                    stockBatchId: createdBatch.id,
+                  },
+                })
+
+                summaryParts.push(
+                  `${rs.convertedQty}x ${rs.itemName} (${rs.brandName}${rs.batchNumber ? ` • Lote ${rs.batchNumber}` : ''}) [Kit]`
+                )
+              }
+              continue
+            }
+
+            // --- Mode B & C: Standard 1:1 or N->1 Grouped ---
+            const { convertedQuantity, netUnitCost } =
+              calculateConvertedUnitCost(
+                line.vItemNet,
+                line.qCom,
+                line.conversionFactor
+              )
+
+            const resolvedTarget = await resolveTarget({
+              variantId: line.variantId,
+              existingItemId: line.existingItemId,
+              newBrandName: line.newBrandName,
+              createNewItem: line.createNewItem,
+              xProd: line.xProd,
+              cProd: line.cProd,
+              ean: line.ean,
+              ncm: line.ncm,
+              fallbackUnitCost: netUnitCost,
+              hasAnyExpiry: line.lots.some((l) => Boolean(l.expirationDate)),
+            })
+            const resolvedItemId = resolvedTarget.itemId
+            const resolvedItemName = resolvedTarget.itemName
+            const resolvedVariantId = resolvedTarget.variantId
+            const resolvedBrandName = resolvedTarget.brandName
 
             // Save/update memorized Supplier -> Product mapping
             if (line.saveMapping) {
-              await tx.supplierProductMap.upsert({
+              const savedMap = await tx.supplierProductMap.upsert({
                 where: {
                   supplierId_supplierProductCode: {
                     supplierId: supplier.id,
@@ -613,6 +920,7 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                 update: {
                   variantId: resolvedVariantId,
                   conversionFactor: line.conversionFactor,
+                  isSplit: false,
                   supplierProductName: line.xProd.trim(),
                   supplierUnit: line.uCom.trim().toUpperCase(),
                 },
@@ -623,8 +931,42 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                   supplierUnit: line.uCom.trim().toUpperCase(),
                   variantId: resolvedVariantId,
                   conversionFactor: line.conversionFactor,
+                  isSplit: false,
                 },
               })
+              if (
+                savedMap?.id &&
+                typeof (tx as any).supplierProductSplit?.deleteMany ===
+                  'function'
+              ) {
+                await tx.supplierProductSplit.deleteMany({
+                  where: { productMapId: savedMap.id },
+                })
+              }
+            }
+
+            // Defer creation if grouped (N->1)
+            const trimmedGroupKey = line.groupKey?.trim()
+            if (trimmedGroupKey) {
+              const existingGroup = groupedByKey.get(trimmedGroupKey)
+              if (existingGroup) {
+                existingGroup.totalConvertedQty += convertedQuantity
+                existingGroup.totalNetCost += line.vItemNet
+                existingGroup.lots.push(...line.lots)
+                existingGroup.cProds.push(line.cProd.trim())
+              } else {
+                groupedByKey.set(trimmedGroupKey, {
+                  resolvedItemId,
+                  resolvedItemName,
+                  resolvedVariantId,
+                  resolvedBrandName,
+                  totalConvertedQty: convertedQuantity,
+                  totalNetCost: line.vItemNet,
+                  lots: [...line.lots],
+                  cProds: [line.cProd.trim()],
+                })
+              }
+              continue
             }
 
             // Create StockBatch(es) & Transaction(s)
@@ -731,6 +1073,53 @@ export async function nfeImportRoutes(app: FastifyInstance) {
                 `${convertedQuantity}x ${resolvedItemName} (${resolvedBrandName})`
               )
             }
+          }
+
+          // Finalize N->1 grouped batches (earliest expiration/lot + weighted avg unit cost)
+          for (const [groupKey, grp] of groupedByKey.entries()) {
+            const earliest = pickEarliestLot(grp.lots)
+            const avgUnitCost = Number(
+              (grp.totalNetCost / Math.max(1, grp.totalConvertedQty)).toFixed(4)
+            )
+            const createdBatch = await tx.stockBatch.create({
+              data: {
+                variantId: grp.resolvedVariantId,
+                unitId,
+                supplierId: supplier.id,
+                nfeAccessKey,
+                batchNumber: earliest?.batchNumber?.trim() || null,
+                manufacturedAt: parseOptionalDate(earliest?.manufacturedAt),
+                expirationDate: parseOptionalDate(earliest?.expirationDate),
+                unitCost: avgUnitCost,
+                initialQuantity: grp.totalConvertedQty,
+                currentQuantity: grp.totalConvertedQty,
+                notes: `NF-e ${invoiceNumber.trim()} (Agrupado ${groupKey}: ${grp.cProds.join(', ')})`,
+              },
+            })
+            batchesCreated++
+
+            await tx.transaction.create({
+              data: {
+                type: 'ENTRY',
+                date,
+                month: monthString,
+                value: avgUnitCost,
+                unitCost: avgUnitCost,
+                quantity: grp.totalConvertedQty,
+                itemId: grp.resolvedItemId,
+                unitId,
+                sectorId: estoqueSector.id,
+                userId: currentUserId,
+                batchId,
+                movementId: movement.id,
+                variantId: grp.resolvedVariantId,
+                stockBatchId: createdBatch.id,
+              },
+            })
+
+            summaryParts.push(
+              `${grp.totalConvertedQty}x ${grp.resolvedItemName} (${grp.resolvedBrandName}${createdBatch.batchNumber ? ` • Lote ${createdBatch.batchNumber}` : ''}) [Agrupado]`
+            )
           }
 
           // Link matching SEFAZ Inbox document (if present) as IMPORTED automatically

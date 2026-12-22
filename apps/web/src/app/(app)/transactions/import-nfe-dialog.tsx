@@ -52,6 +52,16 @@ interface EditableLot {
   source?: 'rastro' | 'regex' | 'manual'
 }
 
+interface EditableSplitRow {
+  tempId: string
+  selectedItemId: string
+  selectedVariantId: string
+  quantityPerPack: string
+  costSharePercent: string
+  batchNumber: string
+  expirationDate: string
+}
+
 interface EditableXmlItem {
   nItem: number
   cProd: string
@@ -64,7 +74,7 @@ interface EditableXmlItem {
   vProd: number
   vDesc: number
   vItemNet: number
-  mode: 'link' | 'create'
+  mode: 'link' | 'create' | 'split'
   suggestedSource: 'supplier_map' | 'ean' | null
   // link mode
   selectedItemId: string
@@ -76,6 +86,10 @@ interface EditableXmlItem {
   newItemCategoryId: string
   newItemBrandName: string
   newItemRequiresExpiration: boolean
+  // split mode (1->N kit segregation)
+  splits: EditableSplitRow[]
+  // group mode (N->1 merge into single lot)
+  groupKey: string
   // conversion & mapping
   conversionFactor: string
   saveMapping: boolean
@@ -152,6 +166,8 @@ export function ImportNfeDialog({
 
       const mappedRows: EditableXmlItem[] = data.parsed.items.map((it) => {
         const sug = it.suggestedMapping
+        const sugSplits = it.suggestedSplits ?? []
+        const hasMemSplits = sugSplits.length > 0
         return {
           nItem: it.nItem,
           cProd: it.cProd,
@@ -164,8 +180,10 @@ export function ImportNfeDialog({
           vProd: it.vProd,
           vDesc: it.vDesc,
           vItemNet: it.vItemNet,
-          mode: sug ? 'link' : 'create',
-          suggestedSource: sug?.source ?? null,
+          mode: hasMemSplits ? 'split' : sug ? 'link' : 'create',
+          suggestedSource: hasMemSplits
+            ? 'supplier_map'
+            : (sug?.source ?? null),
           selectedItemId: sug?.itemId || '',
           selectedVariantId: sug?.variantId || '',
           newBrandName: '',
@@ -176,6 +194,18 @@ export function ImportNfeDialog({
           newItemRequiresExpiration: it.lots.some((l) =>
             Boolean(l.expirationDate)
           ),
+          splits: hasMemSplits
+            ? sugSplits.map((sp, i) => ({
+                tempId: `${it.nItem}-${i}-${sp.variantId}`,
+                selectedItemId: sp.itemId,
+                selectedVariantId: sp.variantId,
+                quantityPerPack: String(sp.quantityPerPack),
+                costSharePercent: String(sp.costSharePercent),
+                batchNumber: '',
+                expirationDate: '',
+              }))
+            : [],
+          groupKey: '',
           conversionFactor: String(sug?.conversionFactor ?? 1),
           saveMapping: true,
           lots: it.lots.map((l) => ({
@@ -306,7 +336,79 @@ export function ImportNfeDialog({
         return
       }
 
-      if (row.mode === 'link') {
+      if (row.mode === 'split') {
+        if (row.splits.length === 0) {
+          toast.error(
+            `Adicione pelo menos 1 componente na segregação do item #${row.nItem}.`
+          )
+          return
+        }
+        let sumPct = 0
+        const payloadSplits: NonNullable<
+          ImportNfePayload['items'][number]['splits']
+        > = []
+        for (let i = 0; i < row.splits.length; i++) {
+          const sp = row.splits[i]
+          if (!sp.selectedItemId) {
+            toast.error(
+              `Selecione o item do componente ${i + 1} na segregação do item #${row.nItem}.`
+            )
+            return
+          }
+          const qtyPack = Number.parseFloat(
+            sp.quantityPerPack.replace(',', '.')
+          )
+          const pct = Number.parseFloat(sp.costSharePercent.replace(',', '.'))
+          if (!Number.isFinite(qtyPack) || qtyPack <= 0) {
+            toast.error(
+              `Informe uma quantidade válida (> 0) no componente ${i + 1} do item #${row.nItem}.`
+            )
+            return
+          }
+          if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+            toast.error(
+              `Informe um % de custo válido (0 a 100) no componente ${i + 1} do item #${row.nItem}.`
+            )
+            return
+          }
+          sumPct += pct
+          const linkedComp = items.find((x) => x.id === sp.selectedItemId)
+          const fallbackVar =
+            sp.selectedVariantId || linkedComp?.variants?.[0]?.id || null
+          payloadSplits.push({
+            variantId: fallbackVar,
+            existingItemId: fallbackVar ? null : sp.selectedItemId,
+            quantityPerPack: qtyPack,
+            costSharePercent: pct,
+            batchNumber: sp.batchNumber.trim() || null,
+            expirationDate: sp.expirationDate || null,
+          })
+        }
+        if (Math.abs(sumPct - 100) > 0.15) {
+          toast.error(
+            `O rateio de custo do item #${row.nItem} deve somar 100% (atual: ${sumPct.toFixed(1)}%).`
+          )
+          return
+        }
+        payloadItems.push({
+          cProd: row.cProd,
+          xProd: row.xProd,
+          uCom: row.uCom,
+          qCom: row.qCom,
+          vItemNet: row.vItemNet,
+          ean: row.cEAN,
+          ncm: row.ncm,
+          conversionFactor: 1,
+          saveMapping: row.saveMapping,
+          splits: payloadSplits,
+          lots: row.lots.map((l) => ({
+            batchNumber: l.batchNumber.trim() || null,
+            quantity: Number(l.quantity) > 0 ? Number(l.quantity) : row.qCom,
+            manufacturedAt: l.manufacturedAt || null,
+            expirationDate: l.expirationDate || null,
+          })),
+        })
+      } else if (row.mode === 'link') {
         if (!row.selectedItemId) {
           toast.error(
             `Selecione o Item Pai para o item #${row.nItem} (${row.xProd}) ou altere para "Criar Novo Item".`
@@ -331,6 +433,7 @@ export function ImportNfeDialog({
           ncm: row.ncm,
           conversionFactor: factor,
           saveMapping: row.saveMapping,
+          groupKey: row.groupKey || null,
           variantId:
             !useNewBrand && row.selectedVariantId
               ? row.selectedVariantId
@@ -360,6 +463,7 @@ export function ImportNfeDialog({
           ncm: row.ncm,
           conversionFactor: factor,
           saveMapping: row.saveMapping,
+          groupKey: row.groupKey || null,
           createNewItem: {
             name: row.newItemName.trim(),
             unitOfMeasure: row.newItemUnit || 'UN',
@@ -713,25 +817,398 @@ export function ImportNfeDialog({
                           >
                             Criar Novo Item no Catálogo
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextSplits =
+                                row.splits.length > 0
+                                  ? row.splits
+                                  : [
+                                      {
+                                        tempId: `${Date.now()}-1`,
+                                        selectedItemId: '',
+                                        selectedVariantId: '',
+                                        quantityPerPack: '1',
+                                        costSharePercent: '50',
+                                        batchNumber: '',
+                                        expirationDate: '',
+                                      },
+                                      {
+                                        tempId: `${Date.now()}-2`,
+                                        selectedItemId: '',
+                                        selectedVariantId: '',
+                                        quantityPerPack: '1',
+                                        costSharePercent: '50',
+                                        batchNumber: '',
+                                        expirationDate: '',
+                                      },
+                                    ]
+                              updateRow(rowIdx, {
+                                mode: 'split',
+                                groupKey: '',
+                                splits: nextSplits,
+                              })
+                            }}
+                            className={`rounded px-2.5 py-1 font-semibold cursor-pointer ${
+                              row.mode === 'split'
+                                ? 'bg-indigo-600 text-white'
+                                : 'text-on-surface-variant hover:text-on-surface'
+                            }`}
+                          >
+                            Segregar Kit (1→N)
+                          </button>
                         </div>
 
-                        <label className="flex items-center gap-1.5 text-[11px] text-on-surface-variant cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={row.saveMapping}
-                            onChange={(e) =>
-                              updateRow(rowIdx, {
-                                saveMapping: e.target.checked,
-                              })
-                            }
-                            className="h-3.5 w-3.5 accent-primary cursor-pointer"
-                          />
-                          Memorizar de-para e fator p/ próximas NFs
-                        </label>
+                        <div className="flex flex-wrap items-center gap-3">
+                          {rows.length > 1 && row.mode !== 'split' && (
+                            <div className="flex items-center gap-1 text-[11px]">
+                              <span className="text-on-surface-variant">
+                                Agrupar (N→1):
+                              </span>
+                              <select
+                                value={row.groupKey}
+                                onChange={(e) =>
+                                  updateRow(rowIdx, {
+                                    groupKey: e.target.value,
+                                  })
+                                }
+                                className="h-7 rounded border border-outline bg-surface px-1.5 text-[11px] cursor-pointer"
+                              >
+                                <option value="">Individual</option>
+                                <option value="Grupo A">Grupo A</option>
+                                <option value="Grupo B">Grupo B</option>
+                                <option value="Grupo C">Grupo C</option>
+                              </select>
+                            </div>
+                          )}
+
+                          <label className="flex items-center gap-1.5 text-[11px] text-on-surface-variant cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={row.saveMapping}
+                              onChange={(e) =>
+                                updateRow(rowIdx, {
+                                  saveMapping: e.target.checked,
+                                })
+                              }
+                              className="h-3.5 w-3.5 accent-primary cursor-pointer"
+                            />
+                            Memorizar regra p/ próximas NFs
+                          </label>
+                        </div>
                       </div>
 
                       {/* Mapping Fields */}
-                      {row.mode === 'link' ? (
+                      {row.mode === 'split' ? (
+                        <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                              Segregação de Kit (1 item da NF →{' '}
+                              {row.splits.length} itens no estoque)
+                              <span className="ml-2 font-normal text-on-surface-variant">
+                                Rateio manual memorizado p/ este CNPJ • Lote e
+                                validade herdados da NF (ou editáveis)
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const totalQtyWeight = row.splits.reduce(
+                                    (s, sp) =>
+                                      s +
+                                      (Number.parseFloat(
+                                        sp.quantityPerPack.replace(',', '.')
+                                      ) || 1),
+                                    0
+                                  )
+                                  let acc = 0
+                                  const next = row.splits.map((sp, i) => {
+                                    const w =
+                                      Number.parseFloat(
+                                        sp.quantityPerPack.replace(',', '.')
+                                      ) || 1
+                                    const isLast = i === row.splits.length - 1
+                                    const pct = isLast
+                                      ? Number((100 - acc).toFixed(2))
+                                      : Number(
+                                          ((w / totalQtyWeight) * 100).toFixed(
+                                            2
+                                          )
+                                        )
+                                    acc += pct
+                                    return {
+                                      ...sp,
+                                      costSharePercent: String(pct),
+                                    }
+                                  })
+                                  updateRow(rowIdx, { splits: next })
+                                }}
+                                className="h-7 px-2 text-[10px] cursor-pointer"
+                              >
+                                Distribuir proporcional
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  updateRow(rowIdx, {
+                                    splits: [
+                                      ...row.splits,
+                                      {
+                                        tempId: `${Date.now()}-${row.splits.length}`,
+                                        selectedItemId: '',
+                                        selectedVariantId: '',
+                                        quantityPerPack: '1',
+                                        costSharePercent: '0',
+                                        batchNumber: '',
+                                        expirationDate: '',
+                                      },
+                                    ],
+                                  })
+                                }
+                                className="h-7 px-2 text-[10px] gap-1 cursor-pointer"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Componente
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            {row.splits.map((sp, spIdx) => {
+                              const spItem = items.find(
+                                (it) => it.id === sp.selectedItemId
+                              )
+                              const spVariants = spItem?.variants || []
+                              const qPack =
+                                Number.parseFloat(
+                                  sp.quantityPerPack.replace(',', '.')
+                                ) || 0
+                              const pct =
+                                Number.parseFloat(
+                                  sp.costSharePercent.replace(',', '.')
+                                ) || 0
+                              const totalQtyOut = Math.max(
+                                1,
+                                Math.round(row.qCom * qPack)
+                              )
+                              const allocTotal = row.vItemNet * (pct / 100)
+                              const unitOut =
+                                qPack > 0 ? allocTotal / totalQtyOut : 0
+
+                              return (
+                                <div
+                                  key={sp.tempId}
+                                  className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-md border border-outline/15 bg-surface p-2.5"
+                                >
+                                  <div className="md:col-span-4 space-y-1">
+                                    <span className="text-[10px] font-semibold text-on-surface-variant">
+                                      Item Destino #{spIdx + 1} *
+                                    </span>
+                                    <select
+                                      value={sp.selectedItemId}
+                                      onChange={(e) => {
+                                        const chosen = items.find(
+                                          (it) => it.id === e.target.value
+                                        )
+                                        const next = row.splits.map((r, i) =>
+                                          i === spIdx
+                                            ? {
+                                                ...r,
+                                                selectedItemId: e.target.value,
+                                                selectedVariantId:
+                                                  chosen?.variants?.[0]?.id ||
+                                                  '',
+                                              }
+                                            : r
+                                        )
+                                        updateRow(rowIdx, { splits: next })
+                                      }}
+                                      className="h-8 w-full rounded border border-outline bg-surface px-2 text-xs cursor-pointer"
+                                    >
+                                      <option value="">Selecione...</option>
+                                      {items.map((it) => (
+                                        <option key={it.id} value={it.id}>
+                                          {it.name} ({it.unitOfMeasure || 'UN'})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div className="md:col-span-2 space-y-1">
+                                    <span className="text-[10px] font-semibold text-on-surface-variant">
+                                      Marca / Sub-item
+                                    </span>
+                                    <select
+                                      value={sp.selectedVariantId}
+                                      onChange={(e) => {
+                                        const next = row.splits.map((r, i) =>
+                                          i === spIdx
+                                            ? {
+                                                ...r,
+                                                selectedVariantId:
+                                                  e.target.value,
+                                              }
+                                            : r
+                                        )
+                                        updateRow(rowIdx, { splits: next })
+                                      }}
+                                      disabled={!sp.selectedItemId}
+                                      className="h-8 w-full rounded border border-outline bg-surface px-2 text-xs cursor-pointer disabled:opacity-50"
+                                    >
+                                      {spVariants.length === 0 ? (
+                                        <option value="">Padrão</option>
+                                      ) : (
+                                        spVariants.map((v) => (
+                                          <option key={v.id} value={v.id}>
+                                            {v.brandName}
+                                          </option>
+                                        ))
+                                      )}
+                                    </select>
+                                  </div>
+
+                                  <div className="md:col-span-1 space-y-1">
+                                    <span className="text-[10px] font-semibold text-on-surface-variant">
+                                      Qtd/Kit
+                                    </span>
+                                    <Input
+                                      value={sp.quantityPerPack}
+                                      onChange={(e) => {
+                                        const next = row.splits.map((r, i) =>
+                                          i === spIdx
+                                            ? {
+                                                ...r,
+                                                quantityPerPack: e.target.value,
+                                              }
+                                            : r
+                                        )
+                                        updateRow(rowIdx, { splits: next })
+                                      }}
+                                      className="h-8 text-xs text-right"
+                                    />
+                                  </div>
+
+                                  <div className="md:col-span-2 space-y-1">
+                                    <span className="text-[10px] font-semibold text-on-surface-variant">
+                                      % Custo ({formatBRL(allocTotal)})
+                                    </span>
+                                    <Input
+                                      value={sp.costSharePercent}
+                                      onChange={(e) => {
+                                        const next = row.splits.map((r, i) =>
+                                          i === spIdx
+                                            ? {
+                                                ...r,
+                                                costSharePercent:
+                                                  e.target.value,
+                                              }
+                                            : r
+                                        )
+                                        updateRow(rowIdx, { splits: next })
+                                      }}
+                                      className="h-8 text-xs text-right"
+                                    />
+                                  </div>
+
+                                  <div className="md:col-span-2 space-y-1">
+                                    <span className="text-[10px] text-on-surface-variant">
+                                      Validade (opc.)
+                                    </span>
+                                    <Input
+                                      type="date"
+                                      value={sp.expirationDate}
+                                      onChange={(e) => {
+                                        const next = row.splits.map((r, i) =>
+                                          i === spIdx
+                                            ? {
+                                                ...r,
+                                                expirationDate: e.target.value,
+                                              }
+                                            : r
+                                        )
+                                        updateRow(rowIdx, { splits: next })
+                                      }}
+                                      className="h-8 text-xs"
+                                    />
+                                  </div>
+
+                                  <div className="md:col-span-1 flex items-center justify-end gap-1">
+                                    <span className="text-[10px] text-on-surface-variant font-mono hidden md:inline">
+                                      {totalQtyOut}x
+                                    </span>
+                                    {row.splits.length > 1 && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() =>
+                                          updateRow(rowIdx, {
+                                            splits: row.splits.filter(
+                                              (_, i) => i !== spIdx
+                                            ),
+                                          })
+                                        }
+                                        className="h-8 w-8 text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  <div className="md:col-span-12 text-[10px] text-on-surface-variant flex justify-between">
+                                    <span>
+                                      Entrada gerada:{' '}
+                                      <strong>{totalQtyOut} un.</strong> ×{' '}
+                                      <strong>{formatBRL(unitOut)}</strong>
+                                      /un.
+                                    </span>
+                                    <span>
+                                      {sp.expirationDate
+                                        ? 'Validade própria definida'
+                                        : 'Herda lote/validade mais próxima da NF'}
+                                    </span>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+
+                          {(() => {
+                            const sumPct = row.splits.reduce(
+                              (s, sp) =>
+                                s +
+                                (Number.parseFloat(
+                                  sp.costSharePercent.replace(',', '.')
+                                ) || 0),
+                              0
+                            )
+                            const ok = Math.abs(sumPct - 100) <= 0.15
+                            return (
+                              <div
+                                className={`text-[11px] font-semibold flex items-center justify-between px-1 ${
+                                  ok
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                <span>
+                                  Soma do rateio: {sumPct.toFixed(2)}%{' '}
+                                  {ok ? '✓ (Fecha 100%)' : '— deve somar 100%'}
+                                </span>
+                                <span>
+                                  Total líquido da linha:{' '}
+                                  {formatBRL(row.vItemNet)}
+                                </span>
+                              </div>
+                            )
+                          })()}
+                        </div>
+                      ) : row.mode === 'link' ? (
                         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                           <div className="md:col-span-6 space-y-1">
                             <Label className="text-[11px]">

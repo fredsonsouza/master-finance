@@ -189,6 +189,15 @@ export interface ParsedNfeItemWithSuggestion {
     brandName: string
     conversionFactor: number
   } | null
+  suggestedSplits?: {
+    itemId: string
+    itemName: string
+    unitOfMeasure: string
+    variantId: string
+    brandName: string
+    quantityPerPack: number
+    costSharePercent: number
+  }[]
 }
 
 export interface ParseNfeResponse {
@@ -251,6 +260,24 @@ export interface ImportNfePayload {
     ncm?: string | null
     conversionFactor: number
     saveMapping: boolean
+    groupKey?: string | null
+    splits?: {
+      variantId?: string | null
+      existingItemId?: string | null
+      newBrandName?: string | null
+      createNewItem?: {
+        name: string
+        unitOfMeasure: string
+        categoryId?: string | null
+        requiresExpiration: boolean
+        brandName: string
+      } | null
+      quantityPerPack: number
+      costSharePercent: number
+      batchNumber?: string | null
+      manufacturedAt?: string | null
+      expirationDate?: string | null
+    }[]
     variantId?: string | null
     existingItemId?: string | null
     newBrandName?: string | null

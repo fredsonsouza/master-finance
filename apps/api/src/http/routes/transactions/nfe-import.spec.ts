@@ -21,6 +21,7 @@ const txMock = {
   },
   item: { findUnique: vi.fn(), create: vi.fn() },
   supplierProductMap: { upsert: vi.fn() },
+  supplierProductSplit: { deleteMany: vi.fn(), createMany: vi.fn() },
   stockBatch: { create: vi.fn() },
   transaction: { create: vi.fn() },
   auditLog: { create: vi.fn() },
@@ -213,6 +214,271 @@ describe('NF-e XML Import Routes Unit Tests (Phase 2)', () => {
           initialQuantity: 144,
           currentQuantity: 144,
           unitCost: 16.6667,
+        }),
+      })
+    )
+  })
+
+  test('segregates 1 NF-e kit line into N components with manual cost share and inherited lot', async () => {
+    const varA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    const varB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    const varC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    const mapId = '99999999-9999-4999-8999-999999999999'
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.unit.findUnique).mockResolvedValueOnce({
+      id: unitId,
+      name: 'Matriz',
+    } as any)
+    vi.mocked(prisma.stockMovement.findUnique).mockResolvedValueOnce(null)
+
+    txMock.supplier.upsert.mockResolvedValueOnce({
+      id: supplierId,
+      legalName: 'FORNECEDOR KIT LTDA',
+      tradeName: 'KIT LAB',
+    })
+    txMock.sector.findFirst.mockResolvedValueOnce({
+      id: sectorId,
+      name: 'Estoque',
+    })
+    txMock.stockMovement.findFirst.mockResolvedValueOnce(null)
+    txMock.stockMovement.create.mockResolvedValueOnce({
+      id: movementId,
+      code: 'ENT-2026-0002',
+    })
+    txMock.itemVariant.findUnique
+      .mockResolvedValueOnce({
+        id: varA,
+        brandName: 'Bio',
+        ean: null,
+        ncm: null,
+        item: { id: itemId, name: 'Reagent A' },
+      })
+      .mockResolvedValueOnce({
+        id: varB,
+        brandName: 'Bio',
+        ean: null,
+        ncm: null,
+        item: { id: itemId, name: 'Reagent B' },
+      })
+      .mockResolvedValueOnce({
+        id: varC,
+        brandName: 'Bio',
+        ean: null,
+        ncm: null,
+        item: { id: itemId, name: 'Reagent C' },
+      })
+    txMock.supplierProductMap.upsert.mockResolvedValueOnce({ id: mapId })
+    txMock.stockBatch.create
+      .mockResolvedValueOnce({ id: 'b1' })
+      .mockResolvedValueOnce({ id: 'b2' })
+      .mockResolvedValueOnce({ id: 'b3' })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/stock-movements/import-nfe',
+      payload: {
+        nfeAccessKey: '31261116516296000308550040000542011126198847',
+        invoiceNumber: '54201',
+        date: '2026-12-21',
+        unitId,
+        supplier: {
+          cnpj: '16516296000308',
+          legalName: 'FORNECEDOR KIT LTDA',
+        },
+        items: [
+          {
+            cProd: 'KIT-HBA1C',
+            xProd: 'KIT REAGENTES HBA1C HB-100',
+            uCom: 'KIT',
+            qCom: 2,
+            vItemNet: 1000,
+            conversionFactor: 1,
+            saveMapping: true,
+            splits: [
+              { variantId: varA, quantityPerPack: 3, costSharePercent: 80 },
+              { variantId: varB, quantityPerPack: 1, costSharePercent: 10 },
+              { variantId: varC, quantityPerPack: 1, costSharePercent: 10 },
+            ],
+            lots: [
+              {
+                batchNumber: 'KIT-L1',
+                quantity: 2,
+                expirationDate: '2027-06-30',
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(201)
+    expect(res.json().batchesCreated).toBe(3)
+    expect(txMock.supplierProductSplit.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          productMapId: mapId,
+          variantId: varA,
+          quantityPerPack: 3,
+          costSharePercent: 80,
+        },
+        {
+          productMapId: mapId,
+          variantId: varB,
+          quantityPerPack: 1,
+          costSharePercent: 10,
+        },
+        {
+          productMapId: mapId,
+          variantId: varC,
+          quantityPerPack: 1,
+          costSharePercent: 10,
+        },
+      ],
+    })
+    // Reagent A: 2 * 3 = 6 un, R$ 800 / 6 = 133.3333
+    expect(txMock.stockBatch.create).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          variantId: varA,
+          batchNumber: 'KIT-L1',
+          initialQuantity: 6,
+          unitCost: 133.3333,
+        }),
+      })
+    )
+    // Reagent B: 2 * 1 = 2 un, R$ 100 / 2 = 50
+    expect(txMock.stockBatch.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          variantId: varB,
+          batchNumber: 'KIT-L1',
+          initialQuantity: 2,
+          unitCost: 50,
+        }),
+      })
+    )
+  })
+
+  test('merges N NF-e lines with same groupKey into 1 batch using earliest expiration and weighted cost', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.unit.findUnique).mockResolvedValueOnce({
+      id: unitId,
+      name: 'Matriz',
+    } as any)
+    vi.mocked(prisma.stockMovement.findUnique).mockResolvedValueOnce(null)
+
+    txMock.supplier.upsert.mockResolvedValueOnce({
+      id: supplierId,
+      legalName: 'FORNECEDOR LTDA',
+      tradeName: 'FORN',
+    })
+    txMock.sector.findFirst.mockResolvedValueOnce({
+      id: sectorId,
+      name: 'Estoque',
+    })
+    txMock.stockMovement.findFirst.mockResolvedValueOnce(null)
+    txMock.stockMovement.create.mockResolvedValueOnce({
+      id: movementId,
+      code: 'ENT-2026-0003',
+    })
+    txMock.itemVariant.findUnique
+      .mockResolvedValueOnce({
+        id: variantId,
+        brandName: 'Medix',
+        ean: null,
+        ncm: null,
+        item: { id: itemId, name: 'Tubo Gel' },
+      })
+      .mockResolvedValueOnce({
+        id: variantId,
+        brandName: 'Medix',
+        ean: null,
+        ncm: null,
+        item: { id: itemId, name: 'Tubo Gel' },
+      })
+    txMock.supplierProductMap.upsert.mockResolvedValue({ id: 'm1' })
+    txMock.stockBatch.create.mockResolvedValueOnce({
+      id: 'b-merged',
+      batchNumber: 'L-CEDO',
+    })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/stock-movements/import-nfe',
+      payload: {
+        nfeAccessKey: '31261116516296000308550040000542011126198848',
+        invoiceNumber: '54202',
+        date: '2026-12-21',
+        unitId,
+        supplier: {
+          cnpj: '16516296000308',
+          legalName: 'FORNECEDOR LTDA',
+        },
+        items: [
+          {
+            cProd: 'PROD-1',
+            xProd: 'Tubo Gel Lote Novo',
+            uCom: 'UN',
+            qCom: 100,
+            vItemNet: 100,
+            conversionFactor: 1,
+            saveMapping: false,
+            groupKey: 'Grupo A',
+            variantId,
+            lots: [
+              {
+                batchNumber: 'L-TARDE',
+                quantity: 100,
+                expirationDate: '2028-12-31',
+              },
+            ],
+          },
+          {
+            cProd: 'PROD-2',
+            xProd: 'Tubo Gel Lote Antigo',
+            uCom: 'UN',
+            qCom: 100,
+            vItemNet: 200,
+            conversionFactor: 1,
+            saveMapping: false,
+            groupKey: 'Grupo A',
+            variantId,
+            lots: [
+              {
+                batchNumber: 'L-CEDO',
+                quantity: 100,
+                expirationDate: '2027-03-15',
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(res.statusCode).toBe(201)
+    expect(res.json().batchesCreated).toBe(1)
+    expect(txMock.stockBatch.create).toHaveBeenCalledTimes(1)
+    expect(txMock.stockBatch.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          variantId,
+          batchNumber: 'L-CEDO',
+          initialQuantity: 200,
+          currentQuantity: 200,
+          unitCost: 1.5, // (100 + 200) / 200
         }),
       })
     )
