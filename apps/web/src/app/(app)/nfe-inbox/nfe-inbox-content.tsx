@@ -29,7 +29,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
+  ExternalLink,
   FileCode2,
   FileDown,
   Inbox,
@@ -42,6 +44,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Truck,
   XCircle,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -56,6 +59,7 @@ import {
   restoreInboxDocumentAction,
   syncCertificateFromInboxAction,
   updateInboxDocumentNotesAction,
+  updateInboxInternmentAction,
 } from './actions'
 
 interface Props {
@@ -160,6 +164,44 @@ export function NfeInboxContent({
   const [notesDoc, setNotesDoc] = useState<SefazInboxDocumentItem | null>(null)
   const [notesInput, setNotesInput] = useState('')
   const [isSavingNotes, setIsSavingNotes] = useState(false)
+
+  // SEFAZ-RR Internment modal (interstate NF-es: UF != 14)
+  const [internmentDoc, setInternmentDoc] =
+    useState<SefazInboxDocumentItem | null>(null)
+  const [isSavingInternment, setIsSavingInternment] = useState(false)
+
+  async function handleSaveInternment(
+    status: 'PENDING' | 'CONFIRMED' | 'NOT_FOUND'
+  ) {
+    if (!internmentDoc) return
+    setIsSavingInternment(true)
+    const res = await updateInboxInternmentAction(internmentDoc.id, status)
+    setIsSavingInternment(false)
+    if (res.success && res.data) {
+      toast.success(
+        status === 'CONFIRMED'
+          ? 'Internamento confirmado em RR!'
+          : status === 'NOT_FOUND'
+            ? 'Marcada como não apresentada à SEFAZ-RR.'
+            : 'Status retornado para Aguardando internamento.'
+      )
+      setInbox((prev) => ({
+        ...prev,
+        documents: prev.documents.map((d) =>
+          d.id === internmentDoc.id
+            ? {
+                ...d,
+                internmentStatus: res.data!.internmentStatus,
+                internmentCheckedAt: res.data!.internmentCheckedAt,
+              }
+            : d
+        ),
+      }))
+      setInternmentDoc(null)
+    } else {
+      toast.error(res.message || 'Erro ao atualizar internamento.')
+    }
+  }
 
   async function handleSaveNotes() {
     if (!notesDoc) return
@@ -792,6 +834,30 @@ export function NfeInboxContent({
                           Obs.
                         </button>
                       )}
+
+                      {doc.isInterstate &&
+                        (doc.inboxStatus === 'READY_TO_IMPORT' ||
+                          doc.inboxStatus === 'PENDING_XML') && (
+                          <button
+                            type="button"
+                            onClick={() => setInternmentDoc(doc)}
+                            title="Nota interestadual (UF ≠ RR) — clique para consultar/atualizar internamento na SEFAZ-RR"
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                              doc.internmentStatus === 'CONFIRMED'
+                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                                : doc.internmentStatus === 'NOT_FOUND'
+                                  ? 'bg-amber-500/15 border-amber-500/35 text-amber-700 dark:text-amber-300'
+                                  : 'bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                            }`}
+                          >
+                            <Truck className="h-3 w-3" />
+                            {doc.internmentStatus === 'CONFIRMED'
+                              ? 'Internada RR'
+                              : doc.internmentStatus === 'NOT_FOUND'
+                                ? 'Não apr. RR'
+                                : 'Aguard. RR'}
+                          </button>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant">
@@ -875,6 +941,22 @@ export function NfeInboxContent({
                         </a>
                       </Button>
                     )}
+
+                    {doc.isInterstate &&
+                      (doc.inboxStatus === 'READY_TO_IMPORT' ||
+                        doc.inboxStatus === 'PENDING_XML') && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setInternmentDoc(doc)}
+                          className="h-8 text-xs gap-1 text-sky-700 dark:text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                          title="Consultar e atualizar internamento na SEFAZ-RR"
+                        >
+                          <Truck className="h-3.5 w-3.5" />
+                          Internamento
+                        </Button>
+                      )}
 
                     <Button
                       type="button"
@@ -1084,6 +1166,113 @@ export function NfeInboxContent({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* SEFAZ-RR Internment Dialog */}
+      <Dialog
+        open={Boolean(internmentDoc)}
+        onOpenChange={(open) => !open && setInternmentDoc(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Truck className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              Internamento na SEFAZ-RR
+            </DialogTitle>
+            <DialogDescription>
+              NF-e <strong>{internmentDoc?.invoiceNumber || '—'}</strong> •{' '}
+              <strong>{internmentDoc?.supplierName}</strong>
+              <br />
+              Copie a chave de acesso, consulte no portal oficial da SEFAZ-RR e
+              atualize o status aqui.
+            </DialogDescription>
+          </DialogHeader>
+
+          {internmentDoc && (
+            <div className="space-y-4 pt-2">
+              <div className="rounded-lg border border-outline/20 bg-surface-container-lowest p-3 space-y-2">
+                <span className="text-[10px] font-semibold uppercase text-on-surface-variant">
+                  Chave de Acesso (44 dígitos)
+                </span>
+                <p className="font-mono text-[11px] break-all text-on-surface">
+                  {internmentDoc.accessKey}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(internmentDoc.accessKey)
+                      toast.success('Chave de 44 dígitos copiada!')
+                    }}
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copiar chave
+                  </Button>
+                  <Button
+                    asChild
+                    type="button"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <a
+                      href="https://www.sefaz.rr.gov.br/empresa/consulta-internamento-notas"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(internmentDoc.accessKey)
+                      }}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Abrir SEFAZ-RR (copia chave)
+                    </a>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-on-surface">
+                  Atualizar status da mercadoria em RR:
+                </span>
+                <div className="grid grid-cols-1 gap-2">
+                  <Button
+                    type="button"
+                    disabled={isSavingInternment}
+                    onClick={() => handleSaveInternment('CONFIRMED')}
+                    className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Confirmada em RR (Data da Passagem encontrada)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSavingInternment}
+                    onClick={() => handleSaveInternment('NOT_FOUND')}
+                    className="h-9 border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <AlertTriangle className="h-4 w-4" />
+                    Não apresentada à SEFAZ-RR
+                  </Button>
+                  {internmentDoc.internmentStatus !== 'PENDING' && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isSavingInternment}
+                      onClick={() => handleSaveInternment('PENDING')}
+                      className="h-8 text-xs text-on-surface-variant cursor-pointer"
+                    >
+                      Voltar para Aguardando internamento
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

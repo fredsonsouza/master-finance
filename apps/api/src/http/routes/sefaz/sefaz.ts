@@ -680,6 +680,14 @@ export async function sefazRoutes(app: FastifyInstance) {
                   hasXml: z.boolean(),
                   notes: z.string().nullable(),
                   hasNotes: z.boolean(),
+                  isInterstate: z.boolean(),
+                  internmentStatus: z.enum([
+                    'NOT_APPLICABLE',
+                    'PENDING',
+                    'CONFIRMED',
+                    'NOT_FOUND',
+                  ]),
+                  internmentCheckedAt: z.date().nullable(),
                   discardReason: z.string().nullable(),
                   discardedAt: z.date().nullable(),
                   certificate: z.object({
@@ -769,6 +777,8 @@ export async function sefazRoutes(app: FastifyInstance) {
               inboxStatus: true,
               xmlContent: true,
               notes: true,
+              internmentStatus: true,
+              internmentCheckedAt: true,
               discardReason: true,
               discardedAt: true,
               createdAt: true,
@@ -839,6 +849,11 @@ export async function sefazRoutes(app: FastifyInstance) {
             hasXml: Boolean(d.xmlContent),
             notes: d.notes ?? null,
             hasNotes: Boolean(d.notes?.trim()),
+            isInterstate: !d.accessKey.startsWith('14'),
+            internmentStatus: d.accessKey.startsWith('14')
+              ? ('NOT_APPLICABLE' as const)
+              : d.internmentStatus,
+            internmentCheckedAt: d.internmentCheckedAt ?? null,
             discardReason: d.discardReason,
             discardedAt: d.discardedAt,
             certificate: {
@@ -1165,6 +1180,82 @@ export async function sefazRoutes(app: FastifyInstance) {
           id: updated.id,
           notes: updated.notes ?? null,
           hasNotes: Boolean(updated.notes?.trim()),
+        })
+      }
+    )
+
+  // 14. Update SEFAZ-RR internment status for interstate NF-es (UF != 14)
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .patch(
+      '/sefaz/inbox/:id/internment',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary:
+            'Update SEFAZ-RR internment confirmation status for an interstate NF-e',
+          security: [{ bearerAuth: [] }],
+          params: z.object({ id: z.string().uuid() }),
+          body: z.object({
+            status: z.enum(['PENDING', 'CONFIRMED', 'NOT_FOUND']),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              internmentStatus: z.enum([
+                'NOT_APPLICABLE',
+                'PENDING',
+                'CONFIRMED',
+                'NOT_FOUND',
+              ]),
+              internmentCheckedAt: z.date(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const doc = await prisma.sefazInboxDocument.findUnique({
+          where: { id: request.params.id },
+        })
+        if (!doc) {
+          throw new BadRequestError('Documento NF-e não encontrado.')
+        }
+        if (doc.accessKey.startsWith('14')) {
+          throw new BadRequestError(
+            'NF-es emitidas em Roraima (UF 14) não exigem consulta de internamento.'
+          )
+        }
+
+        const checkedAt = new Date()
+        const updated = await prisma.sefazInboxDocument.update({
+          where: { id: doc.id },
+          data: {
+            internmentStatus: request.body.status,
+            internmentCheckedAt: checkedAt,
+          },
+        })
+
+        const statusLabel =
+          request.body.status === 'CONFIRMED'
+            ? 'Confirmada em RR'
+            : request.body.status === 'NOT_FOUND'
+              ? 'Não apresentada à SEFAZ-RR'
+              : 'Aguardando internamento'
+
+        await logAction({
+          userId: user.id,
+          action: 'UPDATE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: doc.id,
+          details: `Atualizou internamento SEFAZ-RR da NF-e ${doc.invoiceNumber || doc.accessKey}: ${statusLabel}.`,
+        })
+
+        return reply.status(200).send({
+          id: updated.id,
+          internmentStatus: updated.internmentStatus,
+          internmentCheckedAt: checkedAt,
         })
       }
     )

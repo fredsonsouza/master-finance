@@ -57,6 +57,12 @@ export interface SefazCertificatesResponse {
   certificates: FiscalCertificateItem[]
 }
 
+export type SefazInternmentStatus =
+  | 'NOT_APPLICABLE'
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'NOT_FOUND'
+
 export interface SefazInboxDocumentItem {
   id: string
   accessKey: string
@@ -74,6 +80,9 @@ export interface SefazInboxDocumentItem {
   hasXml: boolean
   notes: string | null
   hasNotes: boolean
+  isInterstate: boolean
+  internmentStatus: SefazInternmentStatus
+  internmentCheckedAt: string | null
   discardReason: string | null
   discardedAt: string | null
   certificate: {
@@ -307,4 +316,21 @@ export async function updateSefazDocumentNotes(
       json: { notes },
     })
     .json<{ id: string; notes: string | null; hasNotes: boolean }>()
+}
+
+export async function updateSefazInternmentStatus(
+  token: string,
+  documentId: string,
+  status: 'PENDING' | 'CONFIRMED' | 'NOT_FOUND'
+) {
+  return api
+    .patch(`sefaz/inbox/${documentId}/internment`, {
+      headers: { Authorization: `Bearer ${token}` },
+      json: { status },
+    })
+    .json<{
+      id: string
+      internmentStatus: SefazInternmentStatus
+      internmentCheckedAt: string
+    }>()
 }

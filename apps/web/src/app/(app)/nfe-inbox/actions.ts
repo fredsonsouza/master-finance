@@ -12,6 +12,7 @@ import {
   restoreSefazDocument,
   syncSefazCertificate,
   updateSefazDocumentNotes,
+  updateSefazInternmentStatus,
 } from '@/http/sefaz'
 import { revalidatePath } from 'next/cache'
 
@@ -184,6 +185,27 @@ export async function updateInboxDocumentNotesAction(
       message: await extractErrorMessage(
         err,
         'Erro ao salvar observação da NF-e.'
+      ),
+    }
+  }
+}
+
+export async function updateInboxInternmentAction(
+  documentId: string,
+  status: 'PENDING' | 'CONFIRMED' | 'NOT_FOUND'
+) {
+  const { token } = await auth()
+  try {
+    const data = await updateSefazInternmentStatus(token, documentId, status)
+    revalidatePath('/nfe-inbox')
+    return { success: true, data, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      data: null,
+      message: await extractErrorMessage(
+        err,
+        'Erro ao atualizar status de internamento.'
       ),
     }
   }

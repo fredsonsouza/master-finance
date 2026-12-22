@@ -1092,6 +1092,13 @@ model FiscalCertificate {
   @@map("fiscal_certificates")
 }
 
+enum SefazInternmentStatus {
+  NOT_APPLICABLE
+  PENDING
+  CONFIRMED
+  NOT_FOUND
+}
+
 model SefazInboxDocument {
   id            String            @id @default(uuid())
   certificateId String
@@ -1114,6 +1121,9 @@ model SefazInboxDocument {
   xmlContent String? @db.Text
 
   notes String? @db.Text
+
+  internmentStatus    SefazInternmentStatus @default(PENDING)
+  internmentCheckedAt DateTime?
 
   discardReason     String?
   discardedByUserId String?
