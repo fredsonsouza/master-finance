@@ -87,6 +87,8 @@ describe('Get Item Unit Test', () => {
         quantity: 0,
         active: true,
         isKit: false,
+        hasImage: false,
+        imageUpdatedAt: null,
         sectorId: null,
         createdAt: date.toISOString(),
         updatedAt: date.toISOString(),

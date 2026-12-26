@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemThumbnail } from '@/components/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -599,7 +600,19 @@ export function StockRequestsContent({
                                       {req.items.map((it) => (
                                         <tr key={it.id}>
                                           <td className="px-3 py-2 font-semibold">
-                                            {it.itemName}
+                                            <div className="flex items-center gap-2.5">
+                                              <ItemThumbnail
+                                                itemId={it.itemId}
+                                                itemName={it.itemName}
+                                                hasImage={it.hasImage}
+                                                imageUpdatedAt={
+                                                  it.imageUpdatedAt
+                                                }
+                                                size="sm"
+                                                allowLightbox
+                                              />
+                                              <span>{it.itemName}</span>
+                                            </div>
                                           </td>
                                           <td className="px-3 py-2 text-on-surface-variant">
                                             {it.notes || '—'}

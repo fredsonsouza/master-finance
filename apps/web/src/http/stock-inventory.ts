@@ -1182,6 +1182,8 @@ export interface StockRequestCatalogResponse {
     name: string
     unitOfMeasure: string
     categoryName: string | null
+    hasImage?: boolean
+    imageUpdatedAt?: string | null
   }[]
   sectors: {
     id: string
@@ -1217,6 +1219,8 @@ export interface StockRequestRecord {
     itemId: string
     itemName: string
     unitOfMeasure: string
+    hasImage?: boolean
+    imageUpdatedAt?: string | null
     preferredVariantId: string | null
     preferredBrandName: string | null
     requestedQuantity: number

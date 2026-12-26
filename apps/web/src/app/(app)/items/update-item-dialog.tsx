@@ -1,5 +1,7 @@
 'use client'
 
+import { ItemImagePicker } from '@/components/item-image-picker'
+import { getItemImageSrc } from '@/components/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,7 +18,11 @@ import type { Item } from '@/http/get-items'
 import { DollarSign, Edit, Loader2, Plus, Tag } from 'lucide-react'
 import { useActionState, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { createCategoryAction, updateItemAction } from './actions'
+import {
+  createCategoryAction,
+  updateItemAction,
+  updateItemImageAction,
+} from './actions'
 
 const UNIT_OF_MEASURE_OPTIONS = [
   { value: 'UN', label: 'UN — Unidade' },
@@ -52,6 +58,17 @@ export function UpdateItemDialog({
     Boolean(item.requiresExpiration)
   )
   const [isActive, setIsActive] = useState(item.active !== false)
+  const initialImageUrl = getItemImageSrc(
+    item.id,
+    item.hasImage,
+    item.imageUpdatedAt
+  )
+  const [imagePreview, setImagePreview] = useState<string | null>(
+    initialImageUrl
+  )
+  const [pendingImageData, setPendingImageData] = useState<
+    string | null | undefined
+  >(undefined)
 
   const [valueMask, setValueMask] = useState(
     item.value > 0
@@ -67,6 +84,10 @@ export function UpdateItemDialog({
     setUnitOfMeasure(item.unitOfMeasure || 'UN')
     setRequiresExpiration(Boolean(item.requiresExpiration))
     setIsActive(item.active !== false)
+    setImagePreview(
+      getItemImageSrc(item.id, item.hasImage, item.imageUpdatedAt)
+    )
+    setPendingImageData(undefined)
     setValueMask(
       item.value > 0
         ? new Intl.NumberFormat('pt-BR', {
@@ -89,9 +110,23 @@ export function UpdateItemDialog({
       formData.set('active', isActive ? 'true' : 'false')
       const result = await updateItemAction(formData)
       if (result.success) {
+        if (pendingImageData !== undefined) {
+          const imgRes = await updateItemImageAction(item.id, pendingImageData)
+          if (!imgRes.success) {
+            toast.warning(
+              imgRes.message ||
+                'Dados salvos, mas houve erro ao atualizar a foto.'
+            )
+            setOpen(false)
+            setNewCategoryName('')
+            onUpdated?.()
+            return result
+          }
+        }
         toast.success('Item atualizado com sucesso!')
         setOpen(false)
         setNewCategoryName('')
+        setPendingImageData(undefined)
         onUpdated?.()
       } else if (result.message) {
         toast.error(result.message)
@@ -361,6 +396,15 @@ export function UpdateItemDialog({
                 placeholder="Ex: Caixa com 100 unidades"
               />
             </div>
+
+            <ItemImagePicker
+              previewUrl={imagePreview}
+              onChange={(next) => {
+                setImagePreview(next)
+                setPendingImageData(next)
+              }}
+              disabled={isPending}
+            />
 
             {state.message && !state.success && (
               <div className="bg-error-container text-on-error-container rounded-md p-3 text-sm">

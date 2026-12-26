@@ -222,12 +222,26 @@ model Item {
   historyEvents     ItemHistoryEvent[]
   kitComponents     ItemKitComponent[] @relation("KitParent")
   usedInKits        ItemKitComponent[] @relation("KitComponent")
+  image             ItemImage?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([active])
   @@map("items")
+}
+
+model ItemImage {
+  id        String   @id @default(uuid())
+  itemId    String   @unique
+  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  mimeType  String
+  data      Bytes
+  sizeBytes Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("item_images")
 }
 
 enum ItemHistoryEventType {

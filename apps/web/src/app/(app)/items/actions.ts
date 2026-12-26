@@ -2,7 +2,7 @@
 
 import { auth } from '@/auth/auth'
 import { createCategory } from '@/http/create-category'
-import { createItem } from '@/http/create-item'
+import { createItem, updateItemImage } from '@/http/create-item'
 import { getItems } from '@/http/get-items'
 import {
   createItemVariant,
@@ -106,7 +106,7 @@ export async function createItemAction(data: FormData) {
   const initialSku = (data.get('initialSku') as string | null)?.trim()
 
   try {
-    await createItem(token, {
+    const created = await createItem(token, {
       name,
       description,
       categoryId,
@@ -127,9 +127,27 @@ export async function createItemAction(data: FormData) {
       initialSku: initialSku || null,
     })
 
-    revalidatePath('/items')
+    const rawImageDataUrl = (data.get('imageDataUrl') as string | null)?.trim()
+    let imageWarning: string | null = null
+    if (rawImageDataUrl && created?.itemId) {
+      try {
+        await updateItemImage(token, created.itemId, rawImageDataUrl)
+      } catch (imgErr) {
+        imageWarning = await extractErrorMessage(
+          imgErr,
+          'Item criado, mas houve erro ao salvar a foto.'
+        )
+      }
+    }
 
-    return { success: true, message: null }
+    revalidatePath('/items')
+    revalidatePath('/stock-requests')
+    revalidatePath('/transactions')
+
+    return {
+      success: true,
+      message: imageWarning,
+    }
   } catch (err: unknown) {
     console.error('[createItemAction error]:', err)
     const errorMessage = await extractErrorMessage(
@@ -193,6 +211,8 @@ export async function updateItemAction(data: FormData) {
     })
 
     revalidatePath('/items')
+    revalidatePath('/stock-requests')
+    revalidatePath('/transactions')
 
     return { success: true, message: null }
   } catch (err: unknown) {
@@ -202,6 +222,30 @@ export async function updateItemAction(data: FormData) {
       'Erro ao atualizar item no catálogo.'
     )
     return { success: false, message: errorMessage }
+  }
+}
+
+export async function updateItemImageAction(
+  itemId: string,
+  imageDataUrl: string | null
+) {
+  const { token } = await auth()
+  if (!token) {
+    return { success: false, data: null, message: 'Não autenticado' }
+  }
+
+  try {
+    const res = await updateItemImage(token, itemId, imageDataUrl)
+    revalidatePath('/items')
+    revalidatePath('/stock-requests')
+    revalidatePath('/transactions')
+    return { success: true, data: res, message: null }
+  } catch (err: unknown) {
+    const errorMessage = await extractErrorMessage(
+      err,
+      'Erro ao atualizar a foto do item.'
+    )
+    return { success: false, data: null, message: errorMessage }
   }
 }
 

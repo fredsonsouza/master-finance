@@ -60,6 +60,8 @@ const stockRequestResponseSchema = z.object({
       itemId: z.string().uuid(),
       itemName: z.string(),
       unitOfMeasure: z.string(),
+      hasImage: z.boolean().optional().default(false),
+      imageUpdatedAt: z.date().nullable().optional(),
       preferredVariantId: z.string().uuid().nullable(),
       preferredBrandName: z.string().nullable(),
       requestedQuantity: z.number().int(),
@@ -92,6 +94,8 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
                   name: z.string(),
                   unitOfMeasure: z.string(),
                   categoryName: z.string().nullable(),
+                  hasImage: z.boolean().optional().default(false),
+                  imageUpdatedAt: z.date().nullable().optional(),
                 })
               ),
               sectors: z.array(
@@ -134,6 +138,7 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
               name: true,
               unitOfMeasure: true,
               category: { select: { name: true } },
+              image: { select: { updatedAt: true } },
             },
             orderBy: { name: 'asc' },
           }),
@@ -159,6 +164,8 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
             name: it.name,
             unitOfMeasure: it.unitOfMeasure,
             categoryName: it.category?.name ?? null,
+            hasImage: Boolean(it.image),
+            imageUpdatedAt: it.image?.updatedAt ?? null,
           })),
           sectors: sectors.map((s) => ({
             id: s.id,
@@ -330,7 +337,12 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
                 orderBy: { createdAt: 'asc' },
                 include: {
                   item: {
-                    select: { id: true, name: true, unitOfMeasure: true },
+                    select: {
+                      id: true,
+                      name: true,
+                      unitOfMeasure: true,
+                      image: { select: { updatedAt: true } },
+                    },
                   },
                   preferredVariant: {
                     select: { id: true, brandName: true },
@@ -367,6 +379,8 @@ export async function stockRequestsRoutes(app: FastifyInstance) {
               itemId: it.itemId,
               itemName: it.item.name,
               unitOfMeasure: it.item.unitOfMeasure,
+              hasImage: Boolean(it.item.image),
+              imageUpdatedAt: it.item.image?.updatedAt ?? null,
               preferredVariantId: it.preferredVariantId,
               preferredBrandName: it.preferredVariant?.brandName ?? null,
               requestedQuantity: it.requestedQuantity,

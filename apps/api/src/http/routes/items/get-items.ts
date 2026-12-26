@@ -39,6 +39,8 @@ export async function getItems(app: FastifyInstance) {
                   requiresExpiration: z.boolean().optional().default(false),
                   active: z.boolean().optional().default(true),
                   isKit: z.boolean().optional().default(false),
+                  hasImage: z.boolean().optional().default(false),
+                  imageUpdatedAt: z.date().nullable().optional(),
                   categoryId: z.string().uuid().nullable().optional(),
                   sectorId: z.string().uuid().nullable().optional(),
                   createdAt: z.date(),
@@ -162,6 +164,11 @@ export async function getItems(app: FastifyInstance) {
             include: {
               category: true,
               sector: true,
+              image: {
+                select: {
+                  updatedAt: true,
+                },
+              },
               variants: {
                 where: { active: true },
                 orderBy: { brandName: 'asc' },
@@ -178,6 +185,15 @@ export async function getItems(app: FastifyInstance) {
             orderBy: {
               createdAt: 'desc',
             },
+          })
+
+          items = items.map((item) => {
+            const { image, ...rest } = item
+            return {
+              ...rest,
+              hasImage: Boolean(image),
+              imageUpdatedAt: image?.updatedAt ?? null,
+            }
           })
         } catch (dbError) {
           // Fallback if category table/column is not yet migrated in database

@@ -28,6 +28,7 @@ import { deleteItem } from './routes/items/delete-item'
 import { getItem } from './routes/items/get-item'
 import { getItemMetrics } from './routes/items/get-item-metrics'
 import { getItems } from './routes/items/get-items'
+import { itemImageRoutes } from './routes/items/item-image'
 import { itemVariantsRoutes } from './routes/items/item-variants'
 import { updateItem } from './routes/items/update-item'
 import { partnersRoutes } from './routes/partners/partners'
@@ -191,6 +192,7 @@ app.register(createItem)
 app.register(getItems)
 app.register(getItem)
 app.register(getItemMetrics)
+app.register(itemImageRoutes)
 app.register(itemVariantsRoutes)
 app.register(updateItem)
 app.register(deleteItem)

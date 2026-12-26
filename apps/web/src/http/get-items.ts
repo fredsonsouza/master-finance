@@ -21,6 +21,8 @@ export interface Item {
   requiresExpiration?: boolean
   active?: boolean
   isKit?: boolean
+  hasImage?: boolean
+  imageUpdatedAt?: string | null
   categoryId?: string | null
   sectorId?: string | null
   createdAt: string

@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemThumbnail } from '@/components/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -347,47 +348,59 @@ export function ItemsContent({
                               }`}
                             >
                               <td className="px-5 py-3.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-semibold text-on-surface">
-                                    {item.name}
-                                  </span>
-                                  {item.active === false && (
-                                    <span className="inline-flex items-center rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold">
-                                      Inativo
-                                    </span>
-                                  )}
-                                  {item.isKit && (
-                                    <span className="inline-flex items-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 text-[10px] font-bold">
-                                      Kit / Combo
-                                    </span>
-                                  )}
-                                  {item.requiresExpiration && (
-                                    <span
-                                      className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold"
-                                      title="Item perecível — controla data de validade"
-                                    >
-                                      <CalendarClock className="h-3 w-3" />
-                                      Validade
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-xs text-on-surface-variant mt-0.5 flex flex-wrap items-center gap-x-2">
-                                  {brandPreview && (
-                                    <span>
-                                      Marcas:{' '}
-                                      <strong className="font-medium text-on-surface">
-                                        {brandPreview}
-                                        {extraBrands > 0
-                                          ? ` +${extraBrands}`
-                                          : ''}
-                                      </strong>
-                                    </span>
-                                  )}
-                                  {item.description && (
-                                    <span className="truncate max-w-md opacity-80">
-                                      • {item.description}
-                                    </span>
-                                  )}
+                                <div className="flex items-start gap-3">
+                                  <ItemThumbnail
+                                    itemId={item.id}
+                                    itemName={item.name}
+                                    hasImage={item.hasImage}
+                                    imageUpdatedAt={item.imageUpdatedAt}
+                                    size="md"
+                                    allowLightbox
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-semibold text-on-surface">
+                                        {item.name}
+                                      </span>
+                                      {item.active === false && (
+                                        <span className="inline-flex items-center rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold">
+                                          Inativo
+                                        </span>
+                                      )}
+                                      {item.isKit && (
+                                        <span className="inline-flex items-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 text-[10px] font-bold">
+                                          Kit / Combo
+                                        </span>
+                                      )}
+                                      {item.requiresExpiration && (
+                                        <span
+                                          className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold"
+                                          title="Item perecível — controla data de validade"
+                                        >
+                                          <CalendarClock className="h-3 w-3" />
+                                          Validade
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-xs text-on-surface-variant mt-0.5 flex flex-wrap items-center gap-x-2">
+                                      {brandPreview && (
+                                        <span>
+                                          Marcas:{' '}
+                                          <strong className="font-medium text-on-surface">
+                                            {brandPreview}
+                                            {extraBrands > 0
+                                              ? ` +${extraBrands}`
+                                              : ''}
+                                          </strong>
+                                        </span>
+                                      )}
+                                      {item.description && (
+                                        <span className="truncate max-w-md opacity-80">
+                                          • {item.description}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
                               </td>
                               <td className="px-4 py-3.5">

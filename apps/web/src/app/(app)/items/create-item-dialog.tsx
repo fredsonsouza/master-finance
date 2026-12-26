@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemImagePicker } from '@/components/item-image-picker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,6 +42,7 @@ export function CreateItemDialog({ categories: initialCategories }: Props) {
   const [valueMask, setValueMask] = useState('')
   const [unitOfMeasure, setUnitOfMeasure] = useState('UN')
   const [requiresExpiration, setRequiresExpiration] = useState(false)
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
 
   const [_state, formAction, isPending] = useActionState(
     async (
@@ -51,15 +53,23 @@ export function CreateItemDialog({ categories: initialCategories }: Props) {
       formData.set('value', valueMask)
       formData.set('unitOfMeasure', unitOfMeasure)
       formData.set('requiresExpiration', requiresExpiration ? 'true' : 'false')
+      if (imageDataUrl) {
+        formData.set('imageDataUrl', imageDataUrl)
+      }
       const result = await createItemAction(formData)
       if (result.success) {
-        toast.success('Item adicionado ao catálogo com sucesso!')
+        if (result.message) {
+          toast.warning(result.message)
+        } else {
+          toast.success('Item adicionado ao catálogo com sucesso!')
+        }
         setOpen(false)
         setSelectedCategoryId('')
         setNewCategoryName('')
         setValueMask('')
         setUnitOfMeasure('UN')
         setRequiresExpiration(false)
+        setImageDataUrl(null)
       } else if (result.message) {
         toast.error(result.message)
       }
@@ -326,6 +336,12 @@ export function CreateItemDialog({ categories: initialCategories }: Props) {
                 placeholder="Ex: Embalagem de saída unitária ou detalhes técnicos"
               />
             </div>
+
+            <ItemImagePicker
+              previewUrl={imageDataUrl}
+              onChange={setImageDataUrl}
+              disabled={isPending}
+            />
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-4 border-t border-outline/15 bg-surface shrink-0">

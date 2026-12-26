@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemThumbnail } from '@/components/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -35,6 +36,8 @@ interface RequestedLine {
   itemId: string
   itemName: string
   unitOfMeasure: string
+  hasImage?: boolean
+  imageUpdatedAt?: string | null
   requestedQuantity: number
   notes: string
 }
@@ -101,6 +104,8 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
           itemId: selectedItem.id,
           itemName: selectedItem.name,
           unitOfMeasure: selectedItem.unitOfMeasure,
+          hasImage: selectedItem.hasImage,
+          imageUpdatedAt: selectedItem.imageUpdatedAt ?? null,
           requestedQuantity: qty,
           notes: lineNote.trim(),
         },
@@ -306,17 +311,26 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
                             setItemSearch(it.name)
                             setShowDropdown(false)
                           }}
-                          className="w-full text-left px-3 py-2 hover:bg-primary/10 transition-colors cursor-pointer flex items-center justify-between gap-2"
+                          className="w-full text-left px-3 py-2 hover:bg-primary/10 transition-colors cursor-pointer flex items-center justify-between gap-2.5"
                         >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">
-                              {it.name}
-                            </div>
-                            {it.categoryName && (
-                              <div className="text-[10px] text-on-surface-variant">
-                                {it.categoryName}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ItemThumbnail
+                              itemId={it.id}
+                              itemName={it.name}
+                              hasImage={it.hasImage}
+                              imageUpdatedAt={it.imageUpdatedAt}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">
+                                {it.name}
                               </div>
-                            )}
+                              {it.categoryName && (
+                                <div className="text-[10px] text-on-surface-variant">
+                                  {it.categoryName}
+                                </div>
+                              )}
+                            </div>
                           </div>
                           <span className="text-[10px] font-mono bg-surface-container px-1.5 py-0.5 rounded shrink-0">
                             {it.unitOfMeasure}
@@ -404,7 +418,17 @@ export function CreateStockRequestDialog({ catalog, onCreated }: Props) {
                     {lines.map((l, idx) => (
                       <tr key={`${l.itemId}-${idx}`}>
                         <td className="px-3.5 py-2.5 font-semibold">
-                          {l.itemName}
+                          <div className="flex items-center gap-2.5">
+                            <ItemThumbnail
+                              itemId={l.itemId}
+                              itemName={l.itemName}
+                              hasImage={l.hasImage}
+                              imageUpdatedAt={l.imageUpdatedAt}
+                              size="sm"
+                              allowLightbox
+                            />
+                            <span>{l.itemName}</span>
+                          </div>
                         </td>
                         <td className="px-3.5 py-2.5 text-on-surface-variant">
                           {l.notes || '—'}

@@ -31,6 +31,8 @@ export async function getItem(app: FastifyInstance) {
                 quantity: z.number().int(),
                 active: z.boolean().optional().default(true),
                 isKit: z.boolean().optional().default(false),
+                hasImage: z.boolean().optional().default(false),
+                imageUpdatedAt: z.date().nullable().optional(),
                 categoryId: z.string().uuid().nullable().optional(),
                 sectorId: z.string().uuid().nullable().optional(),
                 createdAt: z.date(),
@@ -81,8 +83,21 @@ export async function getItem(app: FastifyInstance) {
             include: {
               category: true,
               sector: true,
+              image: {
+                select: {
+                  updatedAt: true,
+                },
+              },
             },
           })
+          if (item) {
+            const { image, ...rest } = item
+            item = {
+              ...rest,
+              hasImage: Boolean(image),
+              imageUpdatedAt: image?.updatedAt ?? null,
+            }
+          }
         } catch (err) {
           item = await prisma.item.findUnique({
             where: { id: targetItemId },

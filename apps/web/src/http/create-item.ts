@@ -17,10 +17,32 @@ interface CreateItemRequest {
 }
 
 export async function createItem(token: string, data: CreateItemRequest) {
-  await api.post('items', {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    json: data,
-  })
+  return api
+    .post('items', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      json: data,
+    })
+    .json<{ itemId: string }>()
+}
+
+export async function updateItemImage(
+  token: string,
+  itemId: string,
+  imageDataUrl: string | null
+) {
+  return api
+    .patch(`items/${encodeURIComponent(itemId)}/image`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      json: { imageDataUrl },
+    })
+    .json<{
+      itemId: string
+      hasImage: boolean
+      imageUpdatedAt: string | null
+      sizeBytes: number | null
+    }>()
 }

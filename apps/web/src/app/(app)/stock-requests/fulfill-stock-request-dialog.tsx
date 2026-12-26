@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemThumbnail } from '@/components/item-thumbnail'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,6 +42,8 @@ interface ApprovalRow {
   itemId: string
   itemName: string
   unitOfMeasure: string
+  hasImage?: boolean
+  imageUpdatedAt?: string | null
   requestedQuantity: number
   approvedQuantity: string
   selectedBatchId: string // '' = Auto FEFO
@@ -95,6 +98,8 @@ export function FulfillStockRequestDialog({
           itemId: it.itemId,
           itemName: it.itemName,
           unitOfMeasure: it.unitOfMeasure,
+          hasImage: it.hasImage,
+          imageUpdatedAt: it.imageUpdatedAt ?? null,
           requestedQuantity: it.requestedQuantity,
           approvedQuantity: String(Math.min(it.requestedQuantity, validStock)),
           selectedBatchId: '',
@@ -245,15 +250,27 @@ export function FulfillStockRequestDialog({
                     return (
                       <tr key={r.requestItemId}>
                         <td className="px-3.5 py-3">
-                          <div className="font-semibold text-on-surface">
-                            {r.itemName}
-                          </div>
-                          {lowStock && (
-                            <div className="text-[10px] text-amber-700 dark:text-amber-400 flex items-center gap-1 mt-0.5">
-                              <AlertTriangle className="h-3 w-3" />
-                              Saldo menor que o solicitado
+                          <div className="flex items-center gap-2.5">
+                            <ItemThumbnail
+                              itemId={r.itemId}
+                              itemName={r.itemName}
+                              hasImage={r.hasImage}
+                              imageUpdatedAt={r.imageUpdatedAt}
+                              size="md"
+                              allowLightbox
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-on-surface">
+                                {r.itemName}
+                              </div>
+                              {lowStock && (
+                                <div className="text-[10px] text-amber-700 dark:text-amber-400 flex items-center gap-1 mt-0.5">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  Saldo menor que o solicitado
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </div>
                         </td>
                         <td className="px-3.5 py-3 text-right font-semibold whitespace-nowrap">
                           {r.requestedQuantity} {r.unitOfMeasure}
