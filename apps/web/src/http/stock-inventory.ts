@@ -814,6 +814,23 @@ export interface StockAlertsSummaryResponse {
   sefazReadyToImportCount?: number
   expiringCertificatesCount?: number
   totalAlertsCount: number
+  unreadAlertsCount?: number
+  readAlertsCount?: number
+  unreadExpiredBatchesCount?: number
+  unreadExpiringSoonCount?: number
+  allAlertKeys?: string[]
+  pendingRequestsAlert?: {
+    alertKey: string | null
+    isRead: boolean
+  }
+  sefazReadyToImportAlert?: {
+    alertKey: string | null
+    isRead: boolean
+  }
+  expiringCertificatesAlert?: {
+    alertKey: string | null
+    isRead: boolean
+  }
   urgentBatches: {
     batchId: string
     itemId: string
@@ -826,6 +843,8 @@ export interface StockAlertsSummaryResponse {
     unitOfMeasure: string
     expirationStatus: 'EXPIRED' | 'EXPIRING_SOON'
     daysUntilExpiration: number | null
+    alertKey?: string
+    isRead?: boolean
   }[]
   lowStockItems: {
     itemId: string
@@ -834,6 +853,8 @@ export interface StockAlertsSummaryResponse {
     currentStock: number
     minQuantity: number
     idealQuantity: number | null
+    alertKey?: string
+    isRead?: boolean
   }[]
 }
 
@@ -998,6 +1019,27 @@ export async function getStockAlertsSummary(
       next: { revalidate: 0 },
     })
     .json<StockAlertsSummaryResponse>()
+}
+
+export async function markStockAlertsRead(token: string, keys: string[]) {
+  return api
+    .post('stock/alerts/read', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: { keys },
+    })
+    .json<{ markedCount: number }>()
+}
+
+export async function unmarkStockAlertsRead(
+  token: string,
+  payload: { keys?: string[]; all?: boolean }
+) {
+  return api
+    .post('stock/alerts/unread', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: payload,
+    })
+    .json<{ unmarkedCount: number }>()
 }
 
 export async function getStockExpirationAudit(

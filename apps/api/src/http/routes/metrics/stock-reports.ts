@@ -81,6 +81,23 @@ export async function stockReportsRoutes(app: FastifyInstance) {
               sefazReadyToImportCount: z.number().int(),
               expiringCertificatesCount: z.number().int(),
               totalAlertsCount: z.number().int(),
+              unreadAlertsCount: z.number().int(),
+              readAlertsCount: z.number().int(),
+              unreadExpiredBatchesCount: z.number().int(),
+              unreadExpiringSoonCount: z.number().int(),
+              allAlertKeys: z.array(z.string()),
+              pendingRequestsAlert: z.object({
+                alertKey: z.string().nullable(),
+                isRead: z.boolean(),
+              }),
+              sefazReadyToImportAlert: z.object({
+                alertKey: z.string().nullable(),
+                isRead: z.boolean(),
+              }),
+              expiringCertificatesAlert: z.object({
+                alertKey: z.string().nullable(),
+                isRead: z.boolean(),
+              }),
               urgentBatches: z.array(
                 z.object({
                   batchId: z.string().uuid(),
@@ -94,6 +111,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                   unitOfMeasure: z.string(),
                   expirationStatus: z.enum(['EXPIRED', 'EXPIRING_SOON']),
                   daysUntilExpiration: z.number().int().nullable(),
+                  alertKey: z.string(),
+                  isRead: z.boolean(),
                 })
               ),
               lowStockItems: z.array(
@@ -104,6 +123,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                   currentStock: z.number().int(),
                   minQuantity: z.number().int(),
                   idealQuantity: z.number().int().nullable(),
+                  alertKey: z.string(),
+                  isRead: z.boolean(),
                 })
               ),
             }),
@@ -132,6 +153,7 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           pendingRequestsCount,
           sefazReadyToImportCount,
           expiringCertificatesCount,
+          readAlertRows,
         ] = await Promise.all([
           prisma.stockBatch.findMany({
             where: {
@@ -190,12 +212,23 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                 },
               })
             : Promise.resolve(0),
+          typeof (prisma as any).stockAlertRead?.findMany === 'function'
+            ? prisma.stockAlertRead.findMany({
+                where: { userId: user.id },
+                select: { alertKey: true },
+              })
+            : Promise.resolve([] as { alertKey: string }[]),
         ])
+
+        const readKeys = new Set(readAlertRows.map((r) => r.alertKey))
+        const allAlertKeys: string[] = []
 
         // Expiration alerts
         const sortedBatches = sortBatchesFefo(activeBatches)
         let expiredBatchesCount = 0
         let expiringSoonCount = 0
+        let unreadExpiredBatchesCount = 0
+        let unreadExpiringSoonCount = 0
         const urgentBatches: {
           batchId: string
           itemId: string
@@ -208,6 +241,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           unitOfMeasure: string
           expirationStatus: 'EXPIRED' | 'EXPIRING_SOON'
           daysUntilExpiration: number | null
+          alertKey: string
+          isRead: boolean
         }[] = []
 
         const stockByItem = new Map<string, number>()
@@ -221,8 +256,17 @@ export async function stockReportsRoutes(app: FastifyInstance) {
 
           const exp = getBatchExpirationInfo(b.expirationDate, now, warningDays)
           if (exp.status === 'EXPIRED' || exp.status === 'EXPIRING_SOON') {
-            if (exp.status === 'EXPIRED') expiredBatchesCount++
-            else expiringSoonCount++
+            const alertKey = `batch:${b.id}:${exp.status}`
+            const isRead = readKeys.has(alertKey)
+            allAlertKeys.push(alertKey)
+
+            if (exp.status === 'EXPIRED') {
+              expiredBatchesCount++
+              if (!isRead) unreadExpiredBatchesCount++
+            } else {
+              expiringSoonCount++
+              if (!isRead) unreadExpiringSoonCount++
+            }
 
             if (urgentBatches.length < 10) {
               urgentBatches.push({
@@ -237,15 +281,20 @@ export async function stockReportsRoutes(app: FastifyInstance) {
                 unitOfMeasure: b.variant.item.unitOfMeasure,
                 expirationStatus: exp.status,
                 daysUntilExpiration: exp.daysUntilExpiration,
+                alertKey,
+                isRead,
               })
             }
           }
         }
 
         // Low-stock alerts
+        let unreadLowStockCount = 0
         const lowStockAll = itemsWithMin
           .map((it) => {
             const currentStock = stockByItem.get(it.id) || 0
+            const alertKey = `low:${it.id}:${currentStock}`
+            const isRead = readKeys.has(alertKey)
             return {
               itemId: it.id,
               itemName: it.name,
@@ -253,6 +302,8 @@ export async function stockReportsRoutes(app: FastifyInstance) {
               currentStock,
               minQuantity: it.minQuantity as number,
               idealQuantity: it.idealQuantity,
+              alertKey,
+              isRead,
             }
           })
           .filter((it) => it.currentStock < it.minQuantity)
@@ -261,6 +312,53 @@ export async function stockReportsRoutes(app: FastifyInstance) {
               a.currentStock - a.minQuantity - (b.currentStock - b.minQuantity)
           )
 
+        for (const it of lowStockAll) {
+          allAlertKeys.push(it.alertKey)
+          if (!it.isRead) unreadLowStockCount++
+        }
+
+        // Summary pending/informational alerts
+        const pendingRequestsKey =
+          pendingRequestsCount > 0 ? `requests:${pendingRequestsCount}` : null
+        const pendingRequestsIsRead = pendingRequestsKey
+          ? readKeys.has(pendingRequestsKey)
+          : false
+        if (pendingRequestsKey) allAlertKeys.push(pendingRequestsKey)
+
+        const sefazReadyKey =
+          sefazReadyToImportCount > 0
+            ? `sefaz:${sefazReadyToImportCount}`
+            : null
+        const sefazReadyIsRead = sefazReadyKey
+          ? readKeys.has(sefazReadyKey)
+          : false
+        if (sefazReadyKey) allAlertKeys.push(sefazReadyKey)
+
+        const expiringCertsKey =
+          expiringCertificatesCount > 0
+            ? `cert:${expiringCertificatesCount}`
+            : null
+        const expiringCertsIsRead = expiringCertsKey
+          ? readKeys.has(expiringCertsKey)
+          : false
+        if (expiringCertsKey) allAlertKeys.push(expiringCertsKey)
+
+        const totalAlertsCount =
+          expiredBatchesCount +
+          expiringSoonCount +
+          lowStockAll.length +
+          pendingRequestsCount +
+          sefazReadyToImportCount +
+          expiringCertificatesCount
+
+        const unreadAlertsCount =
+          unreadExpiredBatchesCount +
+          unreadExpiringSoonCount +
+          unreadLowStockCount +
+          (pendingRequestsIsRead ? 0 : pendingRequestsCount) +
+          (sefazReadyIsRead ? 0 : sefazReadyToImportCount) +
+          (expiringCertsIsRead ? 0 : expiringCertificatesCount)
+
         return reply.status(200).send({
           expiredBatchesCount,
           expiringSoonCount,
@@ -268,16 +366,123 @@ export async function stockReportsRoutes(app: FastifyInstance) {
           pendingRequestsCount,
           sefazReadyToImportCount,
           expiringCertificatesCount,
-          totalAlertsCount:
-            expiredBatchesCount +
-            expiringSoonCount +
-            lowStockAll.length +
-            pendingRequestsCount +
-            sefazReadyToImportCount +
-            expiringCertificatesCount,
+          totalAlertsCount,
+          unreadAlertsCount,
+          readAlertsCount: Math.max(0, totalAlertsCount - unreadAlertsCount),
+          unreadExpiredBatchesCount,
+          unreadExpiringSoonCount,
+          allAlertKeys,
+          pendingRequestsAlert: {
+            alertKey: pendingRequestsKey,
+            isRead: pendingRequestsIsRead,
+          },
+          sefazReadyToImportAlert: {
+            alertKey: sefazReadyKey,
+            isRead: sefazReadyIsRead,
+          },
+          expiringCertificatesAlert: {
+            alertKey: expiringCertsKey,
+            isRead: expiringCertsIsRead,
+          },
           urgentBatches,
           lowStockItems: lowStockAll.slice(0, 10),
         })
+      }
+    )
+
+  // 1b. Mark stock alert notifications as read for current user
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .post(
+      '/stock/alerts/read',
+      {
+        schema: {
+          tags: ['metrics', 'items'],
+          summary: 'Mark one or more stock alert notifications as read',
+          security: [{ bearerAuth: [] }],
+          body: z.object({
+            keys: z.array(z.string().min(1).max(200)).min(1).max(500),
+          }),
+          response: {
+            200: z.object({
+              markedCount: z.number().int(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const { user } = await resolveAuthorizedStockUser(
+          request.getCurrentUserId
+        )
+        const uniqueKeys = Array.from(new Set(request.body.keys))
+
+        const result = await prisma.stockAlertRead.createMany({
+          data: uniqueKeys.map((alertKey) => ({
+            userId: user.id,
+            alertKey,
+          })),
+          skipDuplicates: true,
+        })
+
+        return reply.status(200).send({
+          markedCount: result.count,
+        })
+      }
+    )
+
+  // 1c. Unmark stock alert notifications (restore as unread) for current user
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .post(
+      '/stock/alerts/unread',
+      {
+        schema: {
+          tags: ['metrics', 'items'],
+          summary: 'Mark one or more stock alert notifications as unread',
+          security: [{ bearerAuth: [] }],
+          body: z.object({
+            keys: z
+              .array(z.string().min(1).max(200))
+              .min(1)
+              .max(500)
+              .optional(),
+            all: z.boolean().optional(),
+          }),
+          response: {
+            200: z.object({
+              unmarkedCount: z.number().int(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const { user } = await resolveAuthorizedStockUser(
+          request.getCurrentUserId
+        )
+        const { keys, all } = request.body
+
+        if (all) {
+          const result = await prisma.stockAlertRead.deleteMany({
+            where: { userId: user.id },
+          })
+          return reply.status(200).send({ unmarkedCount: result.count })
+        }
+
+        if (!keys || keys.length === 0) {
+          return reply.status(200).send({ unmarkedCount: 0 })
+        }
+
+        const uniqueKeys = Array.from(new Set(keys))
+        const result = await prisma.stockAlertRead.deleteMany({
+          where: {
+            userId: user.id,
+            alertKey: { in: uniqueKeys },
+          },
+        })
+
+        return reply.status(200).send({ unmarkedCount: result.count })
       }
     )
 

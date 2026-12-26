@@ -84,6 +84,7 @@ model User {
 
   discardedSefazDocuments SefazInboxDocument[] @relation("SefazDocumentDiscarder")
   itemHistoryEvents       ItemHistoryEvent[]
+  stockAlertReads         StockAlertRead[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1159,4 +1160,16 @@ model SefazSyncLog {
 
   @@index([certificateId, createdAt(sort: Desc)])
   @@map("sefaz_sync_logs")
+}
+
+model StockAlertRead {
+  id       String   @id @default(uuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alertKey String
+  readAt   DateTime @default(now())
+
+  @@unique([userId, alertKey])
+  @@index([userId])
+  @@map("stock_alert_reads")
 }

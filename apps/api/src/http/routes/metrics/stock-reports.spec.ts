@@ -15,6 +15,14 @@ vi.mock('@/lib/prisma', () => ({
     item: { findMany: vi.fn() },
     transaction: { findMany: vi.fn() },
     stockMovement: { findMany: vi.fn() },
+    stockRequest: { count: vi.fn() },
+    sefazInboxDocument: { count: vi.fn() },
+    fiscalCertificate: { count: vi.fn() },
+    stockAlertRead: {
+      findMany: vi.fn(),
+      createMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   },
 }))
 
@@ -238,5 +246,163 @@ describe('Stock Audit, Usage & Partner Statement Reports (Phase 3)', () => {
     expect(body.byPartner).toHaveLength(1)
     expect(body.byPartner[0].partnerName).toBe('Clínica Parceira A')
     expect(body.lines[0].movementCode).toBe('VND-2026-0001')
+  })
+
+  test('GET /stock/alerts/summary computes alertKeys, isRead state and unread counts', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+
+    const pastDate = new Date('2020-01-10T12:00:00.000Z')
+    const soonDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+
+    vi.mocked(prisma.stockBatch.findMany).mockResolvedValueOnce([
+      {
+        id: batchId1,
+        batchNumber: 'L-VENC',
+        expirationDate: pastDate,
+        currentQuantity: 2,
+        createdAt: new Date(),
+        unit: { name: 'Matriz' },
+        variant: {
+          brandName: 'Stago',
+          item: { id: itemId1, name: 'Reagente A', unitOfMeasure: 'CX' },
+        },
+      },
+      {
+        id: batchId2,
+        batchNumber: 'L-SOON',
+        expirationDate: soonDate,
+        currentQuantity: 5,
+        createdAt: new Date(),
+        unit: { name: 'Matriz' },
+        variant: {
+          brandName: 'Stago',
+          item: { id: itemId2, name: 'Reagente B', unitOfMeasure: 'UN' },
+        },
+      },
+    ] as any)
+
+    vi.mocked(prisma.item.findMany).mockResolvedValueOnce([
+      {
+        id: itemId1,
+        name: 'Reagente A',
+        unitOfMeasure: 'CX',
+        minQuantity: 10,
+        idealQuantity: 20,
+      },
+    ] as any)
+
+    vi.mocked(prisma.stockRequest.count).mockResolvedValueOnce(3)
+    vi.mocked(prisma.sefazInboxDocument.count).mockResolvedValueOnce(2)
+    vi.mocked(prisma.fiscalCertificate.count).mockResolvedValueOnce(1)
+
+    // User already read the expired batch and the 3 pending requests
+    vi.mocked(prisma.stockAlertRead.findMany).mockResolvedValueOnce([
+      { alertKey: `batch:${batchId1}:EXPIRED` },
+      { alertKey: 'requests:3' },
+    ] as any)
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/stock/alerts/summary',
+    })
+
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    // Total = 1 expired + 1 expiringSoon + 1 lowStock + 3 requests + 2 sefaz + 1 cert = 9
+    expect(body.totalAlertsCount).toBe(9)
+    // Read = 1 expired + 3 requests = 4 => unread = 5
+    expect(body.unreadAlertsCount).toBe(5)
+    expect(body.readAlertsCount).toBe(4)
+    expect(body.unreadExpiredBatchesCount).toBe(0)
+    expect(body.unreadExpiringSoonCount).toBe(1)
+    expect(body.pendingRequestsAlert).toEqual({
+      alertKey: 'requests:3',
+      isRead: true,
+    })
+    expect(body.sefazReadyToImportAlert).toEqual({
+      alertKey: 'sefaz:2',
+      isRead: false,
+    })
+    expect(body.urgentBatches[0].alertKey).toBe(`batch:${batchId1}:EXPIRED`)
+    expect(body.urgentBatches[0].isRead).toBe(true)
+    expect(body.urgentBatches[1].isRead).toBe(false)
+    expect(body.lowStockItems[0].alertKey).toBe(`low:${itemId1}:2`)
+    expect(body.lowStockItems[0].isRead).toBe(false)
+    expect(body.allAlertKeys).toHaveLength(6)
+  })
+
+  test('POST /stock/alerts/read deduplicates keys and persists per user', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: userId,
+      role: 'ADMIN',
+      unitId,
+      permissions: [],
+    } as any)
+    vi.mocked(prisma.stockAlertRead.createMany).mockResolvedValueOnce({
+      count: 2,
+    })
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/stock/alerts/read',
+      payload: { keys: ['requests:3', 'requests:3', 'sefaz:2'] },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ markedCount: 2 })
+    expect(prisma.stockAlertRead.createMany).toHaveBeenCalledWith({
+      data: [
+        { userId, alertKey: 'requests:3' },
+        { userId, alertKey: 'sefaz:2' },
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  test('POST /stock/alerts/unread restores specific keys or all notifications', async () => {
+    vi.mocked(prisma.user.findUnique)
+      .mockResolvedValueOnce({
+        id: userId,
+        role: 'ADMIN',
+        unitId,
+        permissions: [],
+      } as any)
+      .mockResolvedValueOnce({
+        id: userId,
+        role: 'ADMIN',
+        unitId,
+        permissions: [],
+      } as any)
+
+    vi.mocked(prisma.stockAlertRead.deleteMany)
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 4 })
+
+    const res1 = await app.inject({
+      method: 'POST',
+      url: '/stock/alerts/unread',
+      payload: { keys: ['requests:3'] },
+    })
+    expect(res1.statusCode).toBe(200)
+    expect(res1.json()).toEqual({ unmarkedCount: 1 })
+    expect(prisma.stockAlertRead.deleteMany).toHaveBeenNthCalledWith(1, {
+      where: { userId, alertKey: { in: ['requests:3'] } },
+    })
+
+    const res2 = await app.inject({
+      method: 'POST',
+      url: '/stock/alerts/unread',
+      payload: { all: true },
+    })
+    expect(res2.statusCode).toBe(200)
+    expect(res2.json()).toEqual({ unmarkedCount: 4 })
+    expect(prisma.stockAlertRead.deleteMany).toHaveBeenNthCalledWith(2, {
+      where: { userId },
+    })
   })
 })
