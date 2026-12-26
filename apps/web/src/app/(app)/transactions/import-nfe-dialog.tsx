@@ -1,5 +1,6 @@
 'use client'
 
+import { ItemSearchSelect } from '@/components/item-search-select'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -1009,17 +1010,20 @@ export function ImportNfeDialog({
                                     <span className="text-[10px] font-semibold text-on-surface-variant">
                                       Item Destino #{spIdx + 1} *
                                     </span>
-                                    <select
+                                    <ItemSearchSelect
+                                      items={items}
                                       value={sp.selectedItemId}
-                                      onChange={(e) => {
+                                      placeholder="Selecione o item..."
+                                      compact
+                                      onChange={(newId) => {
                                         const chosen = items.find(
-                                          (it) => it.id === e.target.value
+                                          (it) => it.id === newId
                                         )
                                         const next = row.splits.map((r, i) =>
                                           i === spIdx
                                             ? {
                                                 ...r,
-                                                selectedItemId: e.target.value,
+                                                selectedItemId: newId,
                                                 selectedVariantId:
                                                   chosen?.variants?.[0]?.id ||
                                                   '',
@@ -1028,15 +1032,7 @@ export function ImportNfeDialog({
                                         )
                                         updateRow(rowIdx, { splits: next })
                                       }}
-                                      className="h-8 w-full rounded border border-outline bg-surface px-2 text-xs cursor-pointer"
-                                    >
-                                      <option value="">Selecione...</option>
-                                      {items.map((it) => (
-                                        <option key={it.id} value={it.id}>
-                                          {it.name} ({it.unitOfMeasure || 'UN'})
-                                        </option>
-                                      ))}
-                                    </select>
+                                    />
                                   </div>
 
                                   <div className="md:col-span-2 space-y-1">
@@ -1214,10 +1210,11 @@ export function ImportNfeDialog({
                             <Label className="text-[11px]">
                               Item Pai no Catálogo *
                             </Label>
-                            <select
+                            <ItemSearchSelect
+                              items={items}
                               value={row.selectedItemId}
-                              onChange={(e) => {
-                                const newId = e.target.value
+                              placeholder="Selecione o item pai..."
+                              onChange={(newId) => {
                                 const chosen = items.find(
                                   (it) => it.id === newId
                                 )
@@ -1227,15 +1224,7 @@ export function ImportNfeDialog({
                                     chosen?.variants?.[0]?.id || '',
                                 })
                               }}
-                              className="h-9 w-full rounded-md border border-outline bg-surface text-on-surface px-2.5 text-xs cursor-pointer"
-                            >
-                              <option value="">Selecione o item pai...</option>
-                              {items.map((it) => (
-                                <option key={it.id} value={it.id}>
-                                  {it.name} ({it.unitOfMeasure || 'UN'})
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
 
                           <div className="md:col-span-4 space-y-1">
