@@ -63,6 +63,26 @@ export type SefazInternmentStatus =
   | 'CONFIRMED'
   | 'NOT_FOUND'
 
+export type SefazTagColor =
+  | 'emerald'
+  | 'amber'
+  | 'slate'
+  | 'rose'
+  | 'blue'
+  | 'violet'
+  | 'sky'
+  | 'teal'
+  | 'orange'
+
+export interface SefazTagItem {
+  id: string
+  name: string
+  color: string
+  sortOrder: number
+  active: boolean
+  documentsCount: number
+}
+
 export interface SefazInboxDocumentItem {
   id: string
   accessKey: string
@@ -83,6 +103,11 @@ export interface SefazInboxDocumentItem {
   isInterstate: boolean
   internmentStatus: SefazInternmentStatus
   internmentCheckedAt: string | null
+  tag: {
+    id: string
+    name: string
+    color: string
+  } | null
   discardReason: string | null
   discardedAt: string | null
   certificate: {
@@ -235,6 +260,7 @@ export async function getSefazInbox(
   token: string,
   params?: {
     certificateId?: string
+    tagId?: string
     status?: 'ALL' | SefazInboxStatus
     search?: string
     startDate?: string
@@ -245,6 +271,7 @@ export async function getSefazInbox(
 ) {
   const searchParams: Record<string, string | number> = {}
   if (params?.certificateId) searchParams.certificateId = params.certificateId
+  if (params?.tagId) searchParams.tagId = params.tagId
   if (params?.status) searchParams.status = params.status
   if (params?.search) searchParams.search = params.search
   if (params?.startDate) searchParams.startDate = params.startDate
@@ -332,5 +359,63 @@ export async function updateSefazInternmentStatus(
       id: string
       internmentStatus: SefazInternmentStatus
       internmentCheckedAt: string
+    }>()
+}
+
+export async function getSefazTags(token: string) {
+  return api
+    .get('sefaz/tags', {
+      headers: { Authorization: `Bearer ${token}` },
+      next: { revalidate: 0 },
+    })
+    .json<{ tags: SefazTagItem[] }>()
+}
+
+export async function createSefazTag(
+  token: string,
+  payload: { name: string; color: SefazTagColor }
+) {
+  return api
+    .post('sefaz/tags', {
+      headers: { Authorization: `Bearer ${token}` },
+      json: payload,
+    })
+    .json<{ tag: SefazTagItem }>()
+}
+
+export async function updateSefazTag(
+  token: string,
+  id: string,
+  payload: { name?: string; color?: SefazTagColor; active?: boolean }
+) {
+  return api
+    .patch(`sefaz/tags/${id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      json: payload,
+    })
+    .json<{ tag: SefazTagItem }>()
+}
+
+export async function deleteSefazTag(token: string, id: string) {
+  return api
+    .delete(`sefaz/tags/${id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    .json<{ success: boolean }>()
+}
+
+export async function setSefazDocumentTag(
+  token: string,
+  documentId: string,
+  tagId: string | null
+) {
+  return api
+    .patch(`sefaz/inbox/${documentId}/tag`, {
+      headers: { Authorization: `Bearer ${token}` },
+      json: { tagId },
+    })
+    .json<{
+      id: string
+      tag: { id: string; name: string; color: string } | null
     }>()
 }

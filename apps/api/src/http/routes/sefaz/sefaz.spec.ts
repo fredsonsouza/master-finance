@@ -28,6 +28,14 @@ vi.mock('@/lib/prisma', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    sefazTag: {
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
     auditLog: { create: vi.fn() },
   },
 }))
@@ -272,5 +280,113 @@ describe('SEFAZ DF-e Routes Unit Tests', () => {
       },
     })
     expect(res.statusCode).toBe(201)
+  })
+
+  test('supports creating a custom SEFAZ tag, rejecting duplicates, and assigning/clearing on an NF-e', async () => {
+    const tagId = '44444444-4444-4444-8444-444444444444'
+    currentSub = stockUserId
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: stockUserId,
+      role: 'EMPLOYEE',
+      permissions: ['transactions:manage'],
+    } as any)
+
+    // Create tag
+    vi.mocked(prisma.sefazTag.findFirst)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ sortOrder: 6 } as any)
+    vi.mocked(prisma.sefazTag.create).mockResolvedValueOnce({
+      id: tagId,
+      name: '7 - GASTROSERVICE',
+      color: 'teal',
+      sortOrder: 7,
+      active: true,
+    } as any)
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/sefaz/tags',
+      payload: { name: '7 - GASTROSERVICE', color: 'teal' },
+    })
+    expect(createRes.statusCode).toBe(201)
+    expect(createRes.json().tag.name).toBe('7 - GASTROSERVICE')
+
+    // Reject duplicate tag name
+    vi.mocked(prisma.sefazTag.findFirst).mockResolvedValueOnce({
+      id: tagId,
+    } as any)
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: '/sefaz/tags',
+      payload: { name: '7 - gastroservice', color: 'teal' },
+    })
+    expect(dupRes.statusCode).toBe(400)
+
+    // Assign tag to NF-e
+    vi.mocked(prisma.sefazInboxDocument.findUnique).mockResolvedValueOnce({
+      id: docId,
+      invoiceNumber: '168362',
+      accessKey: '23261201490595000173550010001683621030611403',
+    } as any)
+    vi.mocked(prisma.sefazTag.findUnique).mockResolvedValueOnce({
+      id: tagId,
+      name: '7 - GASTROSERVICE',
+      color: 'teal',
+    } as any)
+    vi.mocked(prisma.sefazInboxDocument.update).mockResolvedValueOnce({
+      id: docId,
+    } as any)
+
+    const assignRes = await app.inject({
+      method: 'PATCH',
+      url: `/sefaz/inbox/${docId}/tag`,
+      payload: { tagId },
+    })
+    expect(assignRes.statusCode).toBe(200)
+    expect(assignRes.json()).toEqual({
+      id: docId,
+      tag: { id: tagId, name: '7 - GASTROSERVICE', color: 'teal' },
+    })
+
+    // Clear tag
+    vi.mocked(prisma.sefazInboxDocument.findUnique).mockResolvedValueOnce({
+      id: docId,
+      invoiceNumber: '168362',
+      accessKey: '23261201490595000173550010001683621030611403',
+    } as any)
+    vi.mocked(prisma.sefazInboxDocument.update).mockResolvedValueOnce({
+      id: docId,
+    } as any)
+
+    const clearRes = await app.inject({
+      method: 'PATCH',
+      url: `/sefaz/inbox/${docId}/tag`,
+      payload: { tagId: null },
+    })
+    expect(clearRes.statusCode).toBe(200)
+    expect(clearRes.json()).toEqual({ id: docId, tag: null })
+  })
+
+  test('filters GET /sefaz/inbox?tagId=NONE to untagged NF-es only', async () => {
+    currentSub = stockUserId
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: stockUserId,
+      role: 'EMPLOYEE',
+      permissions: ['sefaz:inbox'],
+    } as any)
+    vi.mocked(prisma.sefazInboxDocument.groupBy).mockResolvedValueOnce([])
+    vi.mocked(prisma.sefazInboxDocument.count).mockResolvedValueOnce(0)
+    vi.mocked(prisma.sefazInboxDocument.findMany).mockResolvedValueOnce([])
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/sefaz/inbox?tagId=NONE',
+    })
+    expect(res.statusCode).toBe(200)
+    expect(prisma.sefazInboxDocument.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ tagId: null }),
+      })
+    )
   })
 })

@@ -5,8 +5,10 @@ import { type Unit, getUnits } from '@/http/get-units'
 import {
   type FiscalCertificateItem,
   type SefazInboxResponse,
+  type SefazTagItem,
   getSefazCertificates,
   getSefazInbox,
+  getSefazTags,
 } from '@/http/sefaz'
 import {
   getDefaultHomeRoute,
@@ -30,6 +32,7 @@ export default async function NfeInboxPage() {
   }
 
   let certificates: FiscalCertificateItem[] = []
+  let tags: SefazTagItem[] = []
   let inbox: SefazInboxResponse = {
     summary: {
       readyCount: 0,
@@ -47,7 +50,7 @@ export default async function NfeInboxPage() {
   let units: Unit[] = []
 
   try {
-    const [certsRes, inboxRes, itemsRes, categoriesRes, unitsRes] =
+    const [certsRes, inboxRes, tagsRes, itemsRes, categoriesRes, unitsRes] =
       await Promise.all([
         getSefazCertificates(token).catch(() => ({
           encryptionKeyConfigured: false,
@@ -56,6 +59,7 @@ export default async function NfeInboxPage() {
         getSefazInbox(token, { status: 'ALL', page: 1, perPage: 25 }).catch(
           () => inbox
         ),
+        getSefazTags(token).catch(() => ({ tags: [] })),
         getItems(token).catch(() => ({ items: [] })),
         getCategories(token).catch(() => ({ categories: [] })),
         getUnits(token).catch(() => ({ units: [] })),
@@ -63,6 +67,7 @@ export default async function NfeInboxPage() {
 
     certificates = certsRes.certificates
     inbox = inboxRes
+    tags = tagsRes.tags
     items = itemsRes.items
     categories = categoriesRes.categories
     units = unitsRes.units
@@ -74,6 +79,7 @@ export default async function NfeInboxPage() {
     <NfeInboxContent
       initialCertificates={certificates}
       initialInbox={inbox}
+      initialTags={tags}
       items={items}
       categories={categories}
       units={units}

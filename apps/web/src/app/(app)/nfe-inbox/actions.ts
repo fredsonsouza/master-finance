@@ -3,16 +3,22 @@
 import { auth } from '@/auth/auth'
 import {
   type SefazInboxStatus,
+  type SefazTagColor,
+  createSefazTag,
+  deleteSefazTag,
   discardSefazDocument,
   fetchSefazInvoiceByKey,
   getSefazCertificates,
   getSefazInbox,
+  getSefazTags,
   manifestSefazScience,
   prepareSefazImport,
   restoreSefazDocument,
+  setSefazDocumentTag,
   syncSefazCertificate,
   updateSefazDocumentNotes,
   updateSefazInternmentStatus,
+  updateSefazTag,
 } from '@/http/sefaz'
 import { revalidatePath } from 'next/cache'
 
@@ -28,6 +34,7 @@ async function extractErrorMessage(err: unknown, fallback: string) {
 
 export async function loadSefazInboxAction(params?: {
   certificateId?: string
+  tagId?: string
   status?: 'ALL' | SefazInboxStatus
   search?: string
   startDate?: string
@@ -37,14 +44,16 @@ export async function loadSefazInboxAction(params?: {
 }) {
   const { token } = await auth()
   try {
-    const [inbox, certs] = await Promise.all([
+    const [inbox, certs, tagsRes] = await Promise.all([
       getSefazInbox(token, params),
       getSefazCertificates(token),
+      getSefazTags(token).catch(() => ({ tags: [] })),
     ])
     return {
       success: true,
       inbox,
       certificates: certs.certificates,
+      tags: tagsRes.tags,
       message: null,
     }
   } catch (err) {
@@ -52,6 +61,7 @@ export async function loadSefazInboxAction(params?: {
       success: false,
       inbox: null,
       certificates: null,
+      tags: null,
       message: await extractErrorMessage(
         err,
         'Erro ao carregar Caixa de Entrada de NF-es.'
@@ -207,6 +217,74 @@ export async function updateInboxInternmentAction(
         err,
         'Erro ao atualizar status de internamento.'
       ),
+    }
+  }
+}
+
+export async function createSefazTagAction(payload: {
+  name: string
+  color: SefazTagColor
+}) {
+  const { token } = await auth()
+  try {
+    const data = await createSefazTag(token, payload)
+    revalidatePath('/nfe-inbox')
+    return { success: true, tag: data.tag, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      tag: null,
+      message: await extractErrorMessage(err, 'Erro ao criar tag.'),
+    }
+  }
+}
+
+export async function updateSefazTagAction(
+  id: string,
+  payload: { name?: string; color?: SefazTagColor; active?: boolean }
+) {
+  const { token } = await auth()
+  try {
+    const data = await updateSefazTag(token, id, payload)
+    revalidatePath('/nfe-inbox')
+    return { success: true, tag: data.tag, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      tag: null,
+      message: await extractErrorMessage(err, 'Erro ao atualizar tag.'),
+    }
+  }
+}
+
+export async function deleteSefazTagAction(id: string) {
+  const { token } = await auth()
+  try {
+    await deleteSefazTag(token, id)
+    revalidatePath('/nfe-inbox')
+    return { success: true, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      message: await extractErrorMessage(err, 'Erro ao excluir tag.'),
+    }
+  }
+}
+
+export async function setInboxDocumentTagAction(
+  documentId: string,
+  tagId: string | null
+) {
+  const { token } = await auth()
+  try {
+    const data = await setSefazDocumentTag(token, documentId, tagId)
+    revalidatePath('/nfe-inbox')
+    return { success: true, data, message: null }
+  } catch (err) {
+    return {
+      success: false,
+      data: null,
+      message: await extractErrorMessage(err, 'Erro ao atualizar tag da NF-e.'),
     }
   }
 }

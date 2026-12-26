@@ -81,6 +81,18 @@ function parseOptionalRange(startDate?: string, endDate?: string) {
   return Object.keys(range).length > 0 ? range : undefined
 }
 
+const SEFAZ_TAG_COLORS = [
+  'emerald',
+  'amber',
+  'slate',
+  'rose',
+  'blue',
+  'violet',
+  'sky',
+  'teal',
+  'orange',
+] as const
+
 export async function sefazRoutes(app: FastifyInstance) {
   // 1. List configured A1 Certificates (safe metadata only — never exposes encrypted binary/password)
   app
@@ -624,6 +636,7 @@ export async function sefazRoutes(app: FastifyInstance) {
           security: [{ bearerAuth: [] }],
           querystring: z.object({
             certificateId: z.string().uuid().optional(),
+            tagId: z.string().optional(),
             status: z
               .enum([
                 'ALL',
@@ -692,6 +705,13 @@ export async function sefazRoutes(app: FastifyInstance) {
                     'NOT_FOUND',
                   ]),
                   internmentCheckedAt: z.date().nullable(),
+                  tag: z
+                    .object({
+                      id: z.string().uuid(),
+                      name: z.string(),
+                      color: z.string(),
+                    })
+                    .nullable(),
                   discardReason: z.string().nullable(),
                   discardedAt: z.date().nullable(),
                   certificate: z.object({
@@ -721,6 +741,7 @@ export async function sefazRoutes(app: FastifyInstance) {
 
         const {
           certificateId,
+          tagId,
           status,
           search,
           startDate,
@@ -732,8 +753,16 @@ export async function sefazRoutes(app: FastifyInstance) {
         const term = search?.trim()
         const dateRange = parseOptionalRange(startDate, endDate)
 
+        const tagFilter =
+          tagId === 'NONE'
+            ? { tagId: null }
+            : tagId && tagId !== 'ALL'
+              ? { tagId }
+              : {}
+
         const baseWhere: Record<string, unknown> = {
           ...(certificateId ? { certificateId } : {}),
+          ...tagFilter,
           ...(dateRange ? { issuedAt: dateRange } : {}),
           ...(term
             ? {
@@ -783,6 +812,13 @@ export async function sefazRoutes(app: FastifyInstance) {
               notes: true,
               internmentStatus: true,
               internmentCheckedAt: true,
+              tag: {
+                select: {
+                  id: true,
+                  name: true,
+                  color: true,
+                },
+              },
               discardReason: true,
               discardedAt: true,
               createdAt: true,
@@ -858,6 +894,13 @@ export async function sefazRoutes(app: FastifyInstance) {
               ? ('NOT_APPLICABLE' as const)
               : d.internmentStatus,
             internmentCheckedAt: d.internmentCheckedAt ?? null,
+            tag: d.tag
+              ? {
+                  id: d.tag.id,
+                  name: d.tag.name,
+                  color: d.tag.color,
+                }
+              : null,
             discardReason: d.discardReason,
             discardedAt: d.discardedAt,
             certificate: {
@@ -1260,6 +1303,346 @@ export async function sefazRoutes(app: FastifyInstance) {
           id: updated.id,
           internmentStatus: updated.internmentStatus,
           internmentCheckedAt: checkedAt,
+        })
+      }
+    )
+
+  // 13. List custom SEFAZ destination tags
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .get(
+      '/sefaz/tags',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'List custom SEFAZ destination tags',
+          security: [{ bearerAuth: [] }],
+          response: {
+            200: z.object({
+              tags: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  name: z.string(),
+                  color: z.string(),
+                  sortOrder: z.number().int(),
+                  active: z.boolean(),
+                  documentsCount: z.number().int(),
+                })
+              ),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        await requireStockManager(request.getCurrentUserId)
+
+        const tags = await prisma.sefazTag.findMany({
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+          include: {
+            _count: {
+              select: { documents: true },
+            },
+          },
+        })
+
+        return reply.status(200).send({
+          tags: tags.map((t) => ({
+            id: t.id,
+            name: t.name,
+            color: t.color,
+            sortOrder: t.sortOrder,
+            active: t.active,
+            documentsCount: t._count.documents,
+          })),
+        })
+      }
+    )
+
+  // 14. Create a custom SEFAZ destination tag
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .post(
+      '/sefaz/tags',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'Create a custom SEFAZ destination tag',
+          security: [{ bearerAuth: [] }],
+          body: z.object({
+            name: z.string().trim().min(1, 'Informe o nome da tag.').max(40),
+            color: z.enum(SEFAZ_TAG_COLORS).default('blue'),
+          }),
+          response: {
+            201: z.object({
+              tag: z.object({
+                id: z.string().uuid(),
+                name: z.string(),
+                color: z.string(),
+                sortOrder: z.number().int(),
+                active: z.boolean(),
+                documentsCount: z.number().int(),
+              }),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const name = request.body.name.trim()
+
+        const existing = await prisma.sefazTag.findFirst({
+          where: { name: { equals: name, mode: 'insensitive' } },
+          select: { id: true },
+        })
+        if (existing) {
+          throw new BadRequestError(`Já existe uma tag chamada "${name}".`)
+        }
+
+        const last = await prisma.sefazTag.findFirst({
+          orderBy: { sortOrder: 'desc' },
+          select: { sortOrder: true },
+        })
+
+        const created = await prisma.sefazTag.create({
+          data: {
+            name,
+            color: request.body.color,
+            sortOrder: (last?.sortOrder ?? 0) + 1,
+          },
+        })
+
+        await logAction({
+          userId: user.id,
+          action: 'CREATE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: created.id,
+          details: `Criou a tag SEFAZ "${created.name}" (${created.color}).`,
+        })
+
+        return reply.status(201).send({
+          tag: {
+            id: created.id,
+            name: created.name,
+            color: created.color,
+            sortOrder: created.sortOrder,
+            active: created.active,
+            documentsCount: 0,
+          },
+        })
+      }
+    )
+
+  // 15. Update a custom SEFAZ destination tag
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .patch(
+      '/sefaz/tags/:id',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'Update a custom SEFAZ destination tag',
+          security: [{ bearerAuth: [] }],
+          params: z.object({ id: z.string().uuid() }),
+          body: z.object({
+            name: z.string().trim().min(1).max(40).optional(),
+            color: z.enum(SEFAZ_TAG_COLORS).optional(),
+            active: z.boolean().optional(),
+            sortOrder: z.number().int().min(0).max(999).optional(),
+          }),
+          response: {
+            200: z.object({
+              tag: z.object({
+                id: z.string().uuid(),
+                name: z.string(),
+                color: z.string(),
+                sortOrder: z.number().int(),
+                active: z.boolean(),
+                documentsCount: z.number().int(),
+              }),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const existing = await prisma.sefazTag.findUnique({
+          where: { id: request.params.id },
+        })
+        if (!existing) {
+          throw new BadRequestError('Tag não encontrada.')
+        }
+
+        if (request.body.name) {
+          const dup = await prisma.sefazTag.findFirst({
+            where: {
+              id: { not: existing.id },
+              name: { equals: request.body.name.trim(), mode: 'insensitive' },
+            },
+            select: { id: true },
+          })
+          if (dup) {
+            throw new BadRequestError(
+              `Já existe outra tag chamada "${request.body.name.trim()}".`
+            )
+          }
+        }
+
+        const updated = await prisma.sefazTag.update({
+          where: { id: existing.id },
+          data: {
+            ...(request.body.name !== undefined
+              ? { name: request.body.name.trim() }
+              : {}),
+            ...(request.body.color !== undefined
+              ? { color: request.body.color }
+              : {}),
+            ...(request.body.active !== undefined
+              ? { active: request.body.active }
+              : {}),
+            ...(request.body.sortOrder !== undefined
+              ? { sortOrder: request.body.sortOrder }
+              : {}),
+          },
+          include: {
+            _count: { select: { documents: true } },
+          },
+        })
+
+        await logAction({
+          userId: user.id,
+          action: 'UPDATE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: updated.id,
+          details: `Atualizou a tag SEFAZ "${updated.name}".`,
+        })
+
+        return reply.status(200).send({
+          tag: {
+            id: updated.id,
+            name: updated.name,
+            color: updated.color,
+            sortOrder: updated.sortOrder,
+            active: updated.active,
+            documentsCount: updated._count.documents,
+          },
+        })
+      }
+    )
+
+  // 16. Delete a custom SEFAZ destination tag (unlinks NF-es safely via SetNull)
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .delete(
+      '/sefaz/tags/:id',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'Delete a custom SEFAZ destination tag',
+          security: [{ bearerAuth: [] }],
+          params: z.object({ id: z.string().uuid() }),
+          response: {
+            200: z.object({ success: z.boolean() }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const existing = await prisma.sefazTag.findUnique({
+          where: { id: request.params.id },
+          select: { id: true, name: true },
+        })
+        if (!existing) {
+          throw new BadRequestError('Tag não encontrada.')
+        }
+
+        await prisma.sefazTag.delete({ where: { id: existing.id } })
+
+        await logAction({
+          userId: user.id,
+          action: 'DELETE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: existing.id,
+          details: `Excluiu a tag SEFAZ "${existing.name}".`,
+        })
+
+        return reply.status(200).send({ success: true })
+      }
+    )
+
+  // 17. Assign or clear the single tag of a SEFAZ NF-e document
+  app
+    .withTypeProvider<ZodTypeProvider>()
+    .register(auth)
+    .patch(
+      '/sefaz/inbox/:id/tag',
+      {
+        schema: {
+          tags: ['sefaz'],
+          summary: 'Assign or remove the destination tag of an inbox NF-e',
+          security: [{ bearerAuth: [] }],
+          params: z.object({ id: z.string().uuid() }),
+          body: z.object({
+            tagId: z.string().uuid().nullable(),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              tag: z
+                .object({
+                  id: z.string().uuid(),
+                  name: z.string(),
+                  color: z.string(),
+                })
+                .nullable(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const user = await requireStockManager(request.getCurrentUserId)
+        const doc = await prisma.sefazInboxDocument.findUnique({
+          where: { id: request.params.id },
+          select: { id: true, invoiceNumber: true, accessKey: true },
+        })
+        if (!doc) {
+          throw new BadRequestError('Documento NF-e não encontrado.')
+        }
+
+        let targetTag: { id: string; name: string; color: string } | null = null
+        if (request.body.tagId) {
+          const found = await prisma.sefazTag.findUnique({
+            where: { id: request.body.tagId },
+            select: { id: true, name: true, color: true },
+          })
+          if (!found) {
+            throw new BadRequestError('Tag selecionada não encontrada.')
+          }
+          targetTag = found
+        }
+
+        const updated = await prisma.sefazInboxDocument.update({
+          where: { id: doc.id },
+          data: { tagId: targetTag ? targetTag.id : null },
+          select: { id: true },
+        })
+
+        await logAction({
+          userId: user.id,
+          action: 'UPDATE',
+          resource: 'SEFAZ_INBOX',
+          resourceId: doc.id,
+          details: targetTag
+            ? `Definiu a tag "${targetTag.name}" na NF-e ${doc.invoiceNumber || doc.accessKey}.`
+            : `Removeu a tag da NF-e ${doc.invoiceNumber || doc.accessKey}.`,
+        })
+
+        return reply.status(200).send({
+          id: updated.id,
+          tag: targetTag,
         })
       }
     )
