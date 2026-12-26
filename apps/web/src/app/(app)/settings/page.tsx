@@ -26,8 +26,14 @@ export default async function SettingsPage() {
     'employees:manage',
     'settings:structure',
   ])
+  const canManageSefaz = hasPermission(user, 'sefaz:manage')
 
-  if (!canManageUsers && !canManageStructure && !canManageDepartments) {
+  if (
+    !canManageUsers &&
+    !canManageStructure &&
+    !canManageDepartments &&
+    !canManageSefaz
+  ) {
     redirect(getDefaultHomeRoute(user))
   }
 
@@ -87,7 +93,7 @@ export default async function SettingsPage() {
               totalPages: 1,
             },
           }),
-      user.role === 'ADMIN'
+      canManageSefaz
         ? getSefazCertificates(token).catch(() => ({
             encryptionKeyConfigured: false,
             certificates: [],
@@ -135,6 +141,7 @@ export default async function SettingsPage() {
         canManageUsers={canManageUsers}
         canManageStructure={canManageStructure}
         canManageDepartments={canManageDepartments}
+        canManageSefaz={canManageSefaz}
         sefazData={sefazData}
       />
     </div>

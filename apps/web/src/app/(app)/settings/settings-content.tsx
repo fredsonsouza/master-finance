@@ -80,6 +80,7 @@ interface SettingsContentProps {
   canManageUsers: boolean
   canManageStructure: boolean
   canManageDepartments: boolean
+  canManageSefaz?: boolean
   sefazData?: SefazCertificatesResponse
 }
 
@@ -105,16 +106,22 @@ export function SettingsContent({
   canManageUsers,
   canManageStructure,
   canManageDepartments,
+  canManageSefaz = false,
   sefazData = { encryptionKeyConfigured: false, certificates: [] },
 }: SettingsContentProps) {
   const router = useRouter()
   const isAdmin = currentUserRole === 'ADMIN'
+  const showSefazTab = isAdmin || canManageSefaz
 
   const defaultTab = canManageUsers
     ? 'users'
     : canManageDepartments
       ? 'departments'
-      : 'units'
+      : canManageStructure
+        ? 'units'
+        : showSefazTab
+          ? 'sefaz'
+          : 'units'
 
   const [usersState, setUsersState] = useState<User[]>(users)
   const [userPaginationState, setUserPaginationState] =
@@ -374,7 +381,7 @@ export function SettingsContent({
             <TabsTrigger value="categories">Categorias</TabsTrigger>
           </>
         )}
-        {isAdmin && (
+        {showSefazTab && (
           <TabsTrigger value="sefaz">Integração SEFAZ (A1)</TabsTrigger>
         )}
       </TabsList>
@@ -1472,7 +1479,7 @@ export function SettingsContent({
         </DialogContent>
       </Dialog>
 
-      {isAdmin && (
+      {showSefazTab && (
         <TabsContent value="sefaz">
           <SefazCertificatesPanel initialData={sefazData} units={units} />
         </TabsContent>

@@ -11,7 +11,7 @@ import {
   manifestScienceAndFetchXml,
   syncCertificateByNsu,
 } from '@/services/sefaz-sync'
-import { type Permission, hasPermission } from '@saas/auth'
+import { type Permission, hasAnyPermission, hasPermission } from '@saas/auth'
 import type { FastifyInstance } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
@@ -23,9 +23,13 @@ async function requireAdmin(getCurrentUserId: () => Promise<string>) {
   const userId = await getCurrentUserId()
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) throw new UnauthorizedError()
-  if (user.role !== 'ADMIN') {
+  const canManageSefaz = hasPermission(
+    { role: user.role, permissions: user.permissions as Permission[] },
+    'sefaz:manage'
+  )
+  if (!canManageSefaz) {
     throw new UnauthorizedError(
-      'Apenas administradores podem gerenciar certificados digitais A1 da SEFAZ.'
+      'Você não tem permissão para gerenciar certificados digitais A1 da SEFAZ.'
     )
   }
   return user
@@ -36,11 +40,11 @@ async function requireStockManager(getCurrentUserId: () => Promise<string>) {
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) throw new UnauthorizedError()
 
-  const canManageStock = hasPermission(
+  const canAccessInbox = hasAnyPermission(
     { role: user.role, permissions: user.permissions as Permission[] },
-    'transactions:manage'
+    ['sefaz:inbox', 'sefaz:manage', 'transactions:manage']
   )
-  if (!canManageStock) {
+  if (!canAccessInbox) {
     throw new UnauthorizedError(
       'Você não tem permissão para acessar a Caixa de Entrada de NF-es (SEFAZ).'
     )

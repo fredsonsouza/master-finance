@@ -11,6 +11,11 @@ export async function Sidebar() {
 
   const canViewDashboard = hasPermission(user, 'dashboard:view')
   const canViewTransactions = hasPermission(user, 'transactions:manage')
+  const canViewSefazInbox = hasAnyPermission(user, [
+    'sefaz:inbox',
+    'sefaz:manage',
+    'transactions:manage',
+  ])
   const canViewItems = hasAnyPermission(user, [
     'transactions:manage',
     'items:manage',
@@ -50,6 +55,7 @@ export async function Sidebar() {
     'users:manage',
     'settings:structure',
     'employees:manage',
+    'sefaz:manage',
   ])
 
   const sidebarBody = (
@@ -64,6 +70,7 @@ export async function Sidebar() {
         canViewDashboard={canViewDashboard}
         canViewStock={canViewStock}
         canViewTransactions={canViewTransactions}
+        canViewSefazInbox={canViewSefazInbox}
         canViewItems={canViewItems}
         canViewStockAudit={canViewStockAudit}
         canViewFinancial={canViewFinancial}

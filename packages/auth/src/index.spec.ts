@@ -271,13 +271,21 @@ describe('PBAC Auth Permissions Test', () => {
     // HR CANNOT promote anyone to ADMIN
     expect(canGrantAccess(hrActor, 'ADMIN', []).allowed).toBe(false)
 
-    // HR CANNOT grant privileged admin permissions it does not have (logs:view / settings:structure)
+    // HR CANNOT grant privileged admin permissions it does not have (logs:view / settings:structure / sefaz:manage)
     expect(canGrantAccess(hrActor, 'EMPLOYEE', ['logs:view']).allowed).toBe(
       false
     )
     expect(
       canGrantAccess(hrActor, 'EMPLOYEE', ['settings:structure']).allowed
     ).toBe(false)
+    expect(canGrantAccess(hrActor, 'EMPLOYEE', ['sefaz:manage']).allowed).toBe(
+      false
+    )
+
+    // HR CAN grant operational sefaz:inbox
+    expect(canGrantAccess(hrActor, 'EMPLOYEE', ['sefaz:inbox'])).toEqual({
+      allowed: true,
+    })
 
     // ADMIN can grant anything
     const adminActor = { role: 'ADMIN' as const, permissions: [] }

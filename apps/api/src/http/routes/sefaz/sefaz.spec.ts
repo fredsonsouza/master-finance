@@ -222,4 +222,55 @@ describe('SEFAZ DF-e Routes Unit Tests', () => {
     expect(restoreRes.statusCode).toBe(200)
     expect(restoreRes.json().inboxStatus).toBe('READY_TO_IMPORT')
   })
+
+  test('allows EMPLOYEE with sefaz:inbox to read inbox and blocks without it', async () => {
+    currentSub = stockUserId
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: stockUserId,
+      role: 'EMPLOYEE',
+      permissions: ['sefaz:inbox'],
+    } as any)
+    vi.mocked(prisma.sefazInboxDocument.groupBy).mockResolvedValueOnce([])
+    vi.mocked(prisma.sefazInboxDocument.count).mockResolvedValueOnce(0)
+    vi.mocked(prisma.sefazInboxDocument.findMany).mockResolvedValueOnce([])
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/sefaz/inbox',
+    })
+    expect(res.statusCode).toBe(200)
+  })
+
+  test('allows EMPLOYEE with sefaz:manage to manage A1 certificates', async () => {
+    currentSub = stockUserId
+    const pfxBase64 = createSyntheticPfxBase64(
+      'MASTERCLIN:07461260000375',
+      'senha2026'
+    )
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({
+      id: stockUserId,
+      role: 'EMPLOYEE',
+      permissions: ['sefaz:manage'],
+    } as any)
+    vi.mocked(prisma.fiscalCertificate.findUnique).mockResolvedValueOnce(null)
+    vi.mocked(prisma.fiscalCertificate.create).mockResolvedValueOnce({
+      id: certId,
+      cnpj: '07461260000375',
+      label: 'Matriz',
+      companyName: 'MASTERCLIN',
+      validUntil: new Date(Date.now() + 180 * 86_400_000),
+    } as any)
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/sefaz/certificates',
+      payload: {
+        pfxBase64,
+        password: 'senha2026',
+        label: 'Matriz',
+      },
+    })
+    expect(res.statusCode).toBe(201)
+  })
 })

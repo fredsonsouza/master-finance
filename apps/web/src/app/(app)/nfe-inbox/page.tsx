@@ -8,14 +8,24 @@ import {
   getSefazCertificates,
   getSefazInbox,
 } from '@/http/sefaz'
-import { getDefaultHomeRoute, hasPermission } from '@/lib/permissions'
+import {
+  getDefaultHomeRoute,
+  hasAnyPermission,
+  hasPermission,
+} from '@/lib/permissions'
 import { redirect } from 'next/navigation'
 import { NfeInboxContent } from './nfe-inbox-content'
 
 export default async function NfeInboxPage() {
   const { token, user } = await auth()
 
-  if (!hasPermission(user, 'transactions:manage')) {
+  if (
+    !hasAnyPermission(user, [
+      'sefaz:inbox',
+      'sefaz:manage',
+      'transactions:manage',
+    ])
+  ) {
     redirect(getDefaultHomeRoute(user))
   }
 
@@ -67,7 +77,7 @@ export default async function NfeInboxPage() {
       items={items}
       categories={categories}
       units={units}
-      isAdmin={user.role === 'ADMIN'}
+      isAdmin={hasPermission(user, 'sefaz:manage')}
     />
   )
 }

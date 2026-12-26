@@ -8,6 +8,8 @@ export const PERMISSIONS = [
   'reports:view',
   'transactions:manage',
   'items:manage',
+  'sefaz:inbox',
+  'sefaz:manage',
   'cash_closures:create',
   'cash_closures:manage',
   'collections:execute',
@@ -27,6 +29,7 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number]
 
 export const PRIVILEGED_PERMISSIONS: readonly Permission[] = [
+  'sefaz:manage',
   'employees:import_pdf',
   'users:manage',
   'settings:structure',
@@ -122,6 +125,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         key: 'items:manage',
         label: 'Catálogo de Itens e Categorias',
         description: 'Cadastrar, editar e remover insumos e categorias.',
+      },
+    ],
+  },
+  {
+    id: 'sefaz',
+    label: 'Integração SEFAZ (NF-e)',
+    description:
+      'Consulta da Caixa de Entrada de NF-es e gestão de certificados digitais A1.',
+    permissions: [
+      {
+        key: 'sefaz:inbox',
+        label: 'Caixa de Entrada NF-e (SEFAZ)',
+        description:
+          'Acessar a Caixa NF-e, sincronizar notas, manifestar ciência, baixar XML, anotar observações e conferir internamento (também liberado para quem possui Movimentações de Estoque).',
+      },
+      {
+        key: 'sefaz:manage',
+        label: 'Gerenciar Certificados A1 (SEFAZ)',
+        description:
+          'Acessar a aba Integração SEFAZ (A1) em Configurações para cadastrar, editar, ativar/desativar e excluir certificados digitais A1.',
       },
     ],
   },
@@ -364,6 +387,7 @@ export function getDefaultHomeRoute(
 
   if (hasPermission(user, 'dashboard:view')) return '/'
   if (hasPermission(user, 'transactions:manage')) return '/transactions'
+  if (hasPermission(user, 'sefaz:inbox')) return '/nfe-inbox'
   if (
     hasPermission(user, 'cash_closures:manage') ||
     hasPermission(user, 'cash_closures:create')
@@ -389,7 +413,8 @@ export function getDefaultHomeRoute(
   if (hasPermission(user, 'items:manage')) return '/items'
   if (
     hasPermission(user, 'users:manage') ||
-    hasPermission(user, 'settings:structure')
+    hasPermission(user, 'settings:structure') ||
+    hasPermission(user, 'sefaz:manage')
   ) {
     return '/settings'
   }
