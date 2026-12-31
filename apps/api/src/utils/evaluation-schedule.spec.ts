@@ -30,23 +30,31 @@ describe('Evaluation Schedule Utility Tests (Roraima Timezone America/Boa_Vista)
     expect(closedRes.message).toContain('18h20')
   })
 
-  test('should allow evaluations on Saturday between 06:00 and 12:20', () => {
+  test('should allow evaluations on Saturday between 06:00 and 18:20', () => {
     // Sábado 09:30 AM em Roraima (13:30 UTC) -> ABERTO
     const satMorning = new Date('2026-09-05T13:30:00Z')
     expect(checkEvaluationAvailability(satMorning).isOpen).toBe(true)
 
-    // Sábado 12:15 PM em Roraima (16:15 UTC) -> ABERTO
-    const satTolerance = new Date('2026-09-05T16:15:00Z')
+    // Sábado 12:25 PM em Roraima (16:25 UTC) -> ABERTO (antigo horário de bloqueio removido)
+    const satMidday = new Date('2026-09-05T16:25:00Z')
+    expect(checkEvaluationAvailability(satMidday).isOpen).toBe(true)
+
+    // Sábado 18:19 PM em Roraima (22:19 UTC) -> ABERTO (dentro da tolerância de 20 min)
+    const satTolerance = new Date('2026-09-05T22:19:00Z')
     expect(checkEvaluationAvailability(satTolerance).isOpen).toBe(true)
   })
 
-  test('should block evaluations on Saturday after 12:20 until Monday 06:00', () => {
-    // Sábado 12:25 PM em Roraima (16:25 UTC) -> FECHADO
-    const satClosed = new Date('2026-09-05T16:25:00Z')
+  test('should block evaluations on Saturday after 18:20 until Monday 06:00', () => {
+    // Sábado 18:20 PM em Roraima (22:20 UTC) -> FECHADO
+    const satClosed = new Date('2026-09-05T22:20:00Z')
     const satClosedRes = checkEvaluationAvailability(satClosed)
     expect(satClosedRes.isOpen).toBe(false)
-    expect(satClosedRes.message).toContain('12h20')
+    expect(satClosedRes.message).toContain('18h20')
     expect(satClosedRes.nextOpening).toBe('Segunda-feira às 06:00')
+
+    // Sábado 18:25 PM em Roraima (22:25 UTC) -> FECHADO
+    const satEvening = new Date('2026-09-05T22:25:00Z')
+    expect(checkEvaluationAvailability(satEvening).isOpen).toBe(false)
   })
 
   test('should block evaluations on Sunday the whole day', () => {

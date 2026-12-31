@@ -11,8 +11,8 @@ export interface EvaluationAvailability {
  *
  * Regras:
  * - Segunda a Sexta: 06:00 às 18:20 (Atendimento até 18:00 com 20min de tolerância)
- * - Sábado: 06:00 às 12:20 (Atendimento até 12:00 com 20min de tolerância)
- * - Domingo: Fechado o dia todo
+ * - Sábado: 06:00 às 18:20 (Atendimento até 18:00 com 20min de tolerância)
+ * - Fim de semana (bloqueio): Sábado 18:20 até Segunda-feira 06:00
  */
 export function checkEvaluationAvailability(
   date: Date = new Date()
@@ -49,7 +49,7 @@ export function checkEvaluationAvailability(
 
   const OPENING_MINUTES = 6 * 60 // 06:00 (360 min)
   const WEEKDAY_CLOSING_MINUTES = 18 * 60 + 20 // 18:20 (1100 min)
-  const SATURDAY_CLOSING_MINUTES = 12 * 60 + 20 // 12:20 (740 min)
+  const SATURDAY_CLOSING_MINUTES = 18 * 60 + 20 // 18:20 (1100 min)
 
   const formattedCurrentTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 
@@ -117,11 +117,11 @@ export function checkEvaluationAvailability(
       }
     }
 
-    // Após as 12:20 no Sábado
+    // Após as 18:20 no Sábado
     return {
       isOpen: false,
       message:
-        'O período de avaliações encerrou às 12h20 deste sábado. O atendimento retornará na segunda-feira a partir das 06h00.',
+        'O período de avaliações encerrou às 18h20 deste sábado. O atendimento retornará na segunda-feira a partir das 06h00.',
       nextOpening: 'Segunda-feira às 06:00',
       currentRoraimaTime: formattedCurrentTime,
     }

@@ -80,7 +80,7 @@ export function EvaluationClosedCard({ seller, availability }: Props) {
               <span className="text-on-surface-variant font-medium">
                 Sábado
               </span>
-              <span className="font-bold text-on-surface">06:00 às 12:20</span>
+              <span className="font-bold text-on-surface">06:00 às 18:20</span>
             </div>
             <div className="flex items-center justify-between py-1.5 text-error">
               <span className="font-medium">Domingo</span>

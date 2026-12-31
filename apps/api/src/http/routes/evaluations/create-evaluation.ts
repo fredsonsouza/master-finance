@@ -36,7 +36,7 @@ export async function createEvaluation(app: FastifyInstance) {
       if (!availability.isOpen) {
         throw new BadRequestError(
           availability.message ||
-            'O período de avaliações está encerrado no momento. As avaliações ocorrem de segunda a sexta das 06h às 18h20 e aos sábados das 06h às 12h20 (Horário de Roraima).'
+            'O período de avaliações está encerrado no momento. As avaliações ocorrem de segunda a sábado das 06h às 18h20 (Horário de Roraima).'
         )
       }
 
